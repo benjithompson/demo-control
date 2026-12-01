@@ -187,8 +187,8 @@ def _bzm(m: dict) -> dict | None:
     b = m.get("blazemeter")
     if not b:
         return None
-    proj = f"https://a.blazemeter.com/app/#/accounts/{S.ACCOUNT}/workspaces/{S.WORKSPACE}/projects/{b.get('project', S.PROJECT)}"
-    return {"project": proj, "tests": [{**t, "url": f"{proj}/tests/{t['id']}"} for t in b.get("tests", [])]}
+    proj = S.bzm_project_url(b.get("project", ""))
+    return {"project": proj, "tests": [{**t, "url": f"{proj}/tests/{t['id']}" if proj else ""} for t in b.get("tests", [])]}
 
 
 def catalog() -> list[dict]:

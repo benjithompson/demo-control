@@ -43,9 +43,10 @@ ENV_CMD = str(ROOT / "bin" / "env")
 STATE_DIR = Path(".")                   # the state folder of the base demo (init_demos)
 SECRETS_DIR = Path(".")                 # the folder of the key files (init_demos): SECRETS_DIR, else the home of the base demo
 
-ACCOUNT, WORKSPACE, PROJECT = 291446, 2194183, 2613758
+# BlazeMeter: the account and workspace of the demos, and the default project of a demo that names none.
+# They come from control.local.properties (BZM_ACCOUNT, BZM_WORKSPACE, BZM_PROJECT) in init_demos.
+ACCOUNT = WORKSPACE = PROJECT = ""
 SV_API = "https://mock.blazemeter.com/api/v1"
-BZM_UI = f"https://a.blazemeter.com/app/#/accounts/{ACCOUNT}/workspaces/{WORKSPACE}/projects/{PROJECT}/tests"
 APIMON_API = "https://api.runscope.com"
 BZM_REPORT = "https://a.blazemeter.com/app/#/masters"
 
@@ -254,10 +255,20 @@ def env_key(name: str) -> str:
 # --- BlazeMeter Service Virtualization (REST, the same calls as sv.py) -----------------------------
 
 
+def bzm_project_url(project="") -> str:
+    """The BlazeMeter page of a project, or "" when control.local.properties has no BZM_ACCOUNT or BZM_WORKSPACE."""
+    project = project or PROJECT
+    if not (ACCOUNT and WORKSPACE and project):
+        return ""
+    return f"https://a.blazemeter.com/app/#/accounts/{ACCOUNT}/workspaces/{WORKSPACE}/projects/{project}"
+
+
 def sv_call(method: str, path: str, timeout: int = 60):
     k = bzm_key()
     if not k:
         raise RuntimeError("No BlazeMeter API key. Put api-key.json in the repository root.")
+    if not WORKSPACE and not path.startswith("http"):
+        raise RuntimeError("No BlazeMeter workspace. Set BZM_WORKSPACE in control.local.properties.")
     url = path if path.startswith("http") else f"{SV_API}/workspaces/{WORKSPACE}{path}"
     auth = "Basic " + base64.b64encode(f"{k[0]}:{k[1]}".encode()).decode()
     for attempt in range(4):
@@ -743,13 +754,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def init_demos() -> None:
     """Read the demo manifests and add their services, virtual services, parts and state keys."""
-    global STATE_DIR, SECRETS_DIR
+    global STATE_DIR, SECRETS_DIR, ACCOUNT, WORKSPACE, PROJECT
+    local = read_props(ROOT / "control.local.properties")
+    ACCOUNT, WORKSPACE, PROJECT = (os.environ.get(k) or local.get(k, "") for k in ("BZM_ACCOUNT", "BZM_WORKSPACE", "BZM_PROJECT"))
     MF.bind(sys.modules[__name__])
     b = MF.base()
     if not b or not b.get("environment"):
         sys.exit("No base demo: one demo.json must have \"base\": true and an \"environment\" section. Set DEMO_DIRS in control.local.properties.")
     STATE_DIR = (b["_dir"] / b["environment"]["stateDir"]).resolve()
-    sd = os.environ.get("SECRETS_DIR") or read_props(ROOT / "control.local.properties").get("SECRETS_DIR", "")
+    sd = os.environ.get("SECRETS_DIR") or local.get("SECRETS_DIR", "")
     SECRETS_DIR = Path(sd).expanduser() if sd else (b["_dir"] / b.get("home", ".")).resolve()
     SCRUB.vals = secret_values()
     SERVICES[:] = INFRA + [s for s in MF.services() if s not in INFRA]

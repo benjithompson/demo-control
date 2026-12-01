@@ -15,16 +15,10 @@ This repository holds no demo. Each demo is a folder with a `demo.json` manifest
 ## Set it up on a new machine
 
 1. Clone this repository next to the demo repositories, for example `~/Code/Perfecto/demo-control` next to `~/Code/Perfecto/drivelink-app-demo`. The DriveLink scripts `platform/bin/control` and `platform/bin/env` look for it there (or in `$DEMO_CONTROL_DIR`).
-2. Write `control.local.properties` in this folder (it is gitignored):
+2. Copy [control.local.properties.example](control.local.properties.example) to `control.local.properties` in this folder (it is gitignored), and set the values: the demo folders, the folder of the key files, the BlazeMeter account, workspace and project IDs, and the folders of the Perfectum Demo Apps.
 
-   ```properties
-   # The demos: folders with demo.json, or folders of such folders. ":" between folders.
-   DEMO_DIRS=/path/to/drivelink-app-demo/demos
-   # The key files (api-key.json, secrets.properties, perfecto-api-key.json, ...). Default: the home of the base demo.
-   SECRETS_DIR=/path/to/drivelink-app-demo
-   # Perfectum: the folders of its two Demo Apps.
-   PERFECTUM_WEBAPP_DIR=/path/to/the/web/demo/app
-   PERFECTUM_MOBILEAPP_DIR=/path/to/the/android/demo/app
+   ```sh
+   cp control.local.properties.example control.local.properties
    ```
 
 3. Start it:
