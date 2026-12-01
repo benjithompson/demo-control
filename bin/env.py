@@ -802,7 +802,7 @@ def demo_on(m: dict, env: Env) -> bool:
     return bool(m.get("base")) or env.props().get(m.get("env", {}).get("stateKey", "")) == "on"
 
 
-PLACEHOLDER = re.compile(r"\{(gateway|gatewayPort|env|testDataKey|python|secretsDir|vs|secret|local|file|json|partPort|param)(\?)?(?::([\w.#-]+))?\}")
+PLACEHOLDER = re.compile(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey|python|secretsDir|vs|secret|local|file|json|partPort|param)(\?)?(?::([\w.#-]+))?\}")
 
 
 class _Missing(Exception):
@@ -813,6 +813,8 @@ def fill_cmd(text: str, env: Env | None, params: dict) -> str:
     """The placeholders of a manifest command:
       {gateway}, {gatewayPort}, {env}, {testDataKey}   the gateway URL, its port, the name and the test data key of the
                                                        environment (--name)
+      {publicUrl}                                      the public URL of the environment, while its tunnel is open
+                                                       (env expose)
       {python}, {secretsDir}                           this Python; the folder of the key files (SECRETS_DIR)
       {vs:<key>}                                       the endpoint of a virtual service (its urlSecret in the secrets file)
       {secret:<KEY>}                                   a key of the secrets file
@@ -833,9 +835,13 @@ def fill_cmd(text: str, env: Env | None, params: dict) -> str:
             return sys.executable
         if name == "secretsDir":
             return str(SECRETS_DIR)
-        if name in ("gateway", "gatewayPort", "env", "testDataKey"):
+        if name in ("gateway", "gatewayPort", "env", "testDataKey", "publicUrl"):
             if not env:
                 raise _Missing("This needs an environment: add --name NAME.")
+            if name == "publicUrl":
+                if not (env.tunnel_alive() and env.public_url_file.is_file()):
+                    raise _Missing(f"The public URL of {env.name} is not open. Open it: platform/bin/env expose --name {env.name}")
+                return env.public_url_file.read_text().strip().rstrip("/")
             return {"gateway": env.gateway_url, "env": lambda: env.name, "testDataKey": env.test_data_key,
                     "gatewayPort": lambda: env.setting("GATEWAY_PORT", str(E.get("defaultPort", 8000)))}[name]()
         if name in ("vs", "secret"):
