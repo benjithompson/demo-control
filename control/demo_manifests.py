@@ -264,7 +264,7 @@ def action(name: str, p: dict):
             if not t:
                 raise BadRequest("Unknown test or reset.")
             n = None
-            if t.get("needs") == "env" or re.search(r"\{(gateway|gatewayPort|env|testDataKey)\??\}", json.dumps(t)):
+            if t.get("needs") == "env" or re.search(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey)\??\}", json.dumps(t)):
                 n = S.need_env(p)
             if t.get("needs") == "env" and not demo_on(m, n):
                 raise BadRequest(f"{m['name']} is not on in {n}.")
