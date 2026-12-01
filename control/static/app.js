@@ -37,7 +37,7 @@
     cs: (e, s) => cs(e, s), tools: () => ST?.tools || {}, cat: () => CAT, runningJob: (f) => runningJob(f), jobs: () => ST?.jobs || [],
     openJob: (id) => openJob(id), dur: (j) => dur(j), ago: (x) => ago(x), info: (t) => tickInfo(t, 60000),
     switches: (cfg) => makeSwitches(cfg), vs: (k) => vsOf(k), vsState: (k) => vsState(k), vsAge: () => (VS.at ? Math.round(Date.now() / 1000 - VS.at) : null), vsError: () => VS.error,
-    loadVS: (f) => loadVS(f), reports: () => REPORTS, loadReports: () => loadReports(), extLink: (l, u) => extLink(l, u), resChip: (r) => resChip(r),
+    loadVS: (f) => loadVS(f), vsGateWhy: (t, p, e) => vsGateWhy(t, p, e), reports: () => REPORTS, loadReports: () => loadReports(), extLink: (l, u) => extLink(l, u), resChip: (r) => resChip(r),
   };
   const PLUG = {};                       // the demos with a manifest (loadPlugins)
   const plug = () => PLUG[demo];
@@ -190,6 +190,20 @@
   const vsOf = (key) => VS.data?.[key]?.status || (VS.at ? "UNKNOWN" : "…");
   const vsState = (k) => { const s = vsOf(k); return s === "RUNNING" ? "sv" : s === "…" || s === "UNKNOWN" ? "idle" : "off"; };
   const vsRunning = () => (CAT?.virtualServices || []).filter((v) => VS.data?.[v.key]?.status === "RUNNING").length;
+  /** The gate of "env run" on the page (bin/vs_gate.py): the virtual services that a command relies on must be RUNNING.
+   * t: a test, reset or command of the catalog (t.vs); params: the values chosen; envVs: the virtual services that the
+   * seams of its demo use in the environment (for "needs": "env"). Returns the reason, or "" (also while the status
+   * is not read yet, or cannot be read: then "env run" decides). */
+  function vsGateWhy(t, params = {}, envVs = []) {
+    const opt = (t.params || []).flatMap((p) => (p.options || []).filter((o) => typeof o === "object" && String(o.value) === String(params[p.key] ?? "")).flatMap((o) => o.vs || []));
+    const keys = [...new Set([...(t.vs || []), ...opt, ...(envVs || [])])];
+    const stopped = keys.filter((k) => VS.data?.[k]?.status && VS.data[k].status !== "RUNNING");
+    if (!stopped.length) return "";
+    const all = (CAT?.manifests || []).flatMap((m) => m.virtualServices || []);
+    const name = (k) => all.find((v) => v.key === k)?.name || k;
+    const st = (k) => { const s = VS.data[k].status; return s === "NOT_DEPLOYED" ? "not deployed" : s.toLowerCase(); };
+    return `Needs ${stopped.length === 1 ? "a virtual service that is" : "virtual services that are"} not running: ${stopped.map((k) => `${name(k)} (${st(k)})`).join(", ")}. Start ${stopped.length === 1 ? "it" : "them"} on Virtual services.`;
+  }
   const runningJob = (pred) => (ST?.jobs || []).find((j) => j.status === "running" && pred(j));
   function selectEnv(name) {
     envName = name; store.set("dl.env", envName);
@@ -453,8 +467,8 @@
     $("#env-down").onclick = () => act("env.down", { env: envName }, { confirm: [`Stop ${envName}?`, "All containers of this environment stop. The data stays. Start it again with Start.", "Stop"] });
     for (const [k, p] of Object.entries(PLUG)) p.buildEnvPanel($("#slot-" + k));
     $("#env-reset").onclick = () => act("env.reset", { env: envName }, { confirm: [`Reset the test data of ${envName}?`, "This deletes all the test data of this environment and starts it again with only the demo accounts. It takes a few minutes. This cannot be undone.", "Reset test data"] });
-    $("#tun-open").onclick = () => act("tunnel.open", { env: envName });
-    $("#tun-close").onclick = () => act("tunnel.close", { env: envName }, { confirm: ["Close the public URL?", "Perfecto devices and BlazeMeter cloud engines can no longer reach this environment. The next public URL gets a new host name, so update the Perfecto scenarios that use it.", "Close"] });
+    $("#tun-open").onclick = () => act("env.expose", { env: envName });
+    $("#tun-close").onclick = () => act("env.expose", { env: envName, stop: true }, { confirm: ["Close the public URL?", "Perfecto devices and BlazeMeter cloud engines can no longer reach this environment. The next public URL gets a new host name, so update the Perfecto scenarios that use it.", "Close"] });
     $("#tun-copy").onclick = async () => { const u = env()?.tunnel?.url; if (!u) return; try { await navigator.clipboard.writeText(u); toast("Copied the public URL."); } catch (err) { toast(u); } };
   }
   const fact = (dt, dd, cls = "") => `<div><dt>${esc(dt)}</dt><dd class="${cls}">${dd}</dd></div>`;

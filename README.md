@@ -75,7 +75,7 @@ drivelink-app-demo repository for a full example.
 | `env` (other fields) | The panel “<demo> in <environment>”: health, address, links, the text of the on and off questions |
 | `accounts` | The demo accounts in that panel |
 | `virtualServices` | The virtual service rows (status, Start, Stop). `urlSecret` names the key in `secrets.properties`; the value never reaches the page. |
-| `tests`, `resets`, `commands`, `dataTitle` | The commands of the demo: `run` (the argv), `cwd`, `envVars`, `params` (each becomes the option `--<key>`), `needs` (`env` or `vs:<key>`), `timeout`, `lock`, `type`. `tests` and `resets` are also rows of Run tests, with the reason a row cannot run now. `bin/env run <demo> <key>` runs each one; the page runs the same command. The placeholders (`{gateway}`, `{testDataKey}`, `{vs:<key>}`, `{json:api-key.json#id}`, `{local:<KEY>}`, `{param:<key>}`, …, with `?` for an optional value) are filled by `bin/env.py`: see `fill_cmd`. |
+| `tests`, `resets`, `commands`, `dataTitle` | The commands of the demo: `run` (the argv), `cwd`, `envVars`, `params` (each becomes the option `--<key>`), `needs` (`env`), `vs` (the virtual services that it relies on; see below), `timeout`, `lock`, `type`. `tests` and `resets` are also rows of Run tests, with the reason a row cannot run now. `bin/env run <demo> <key>` runs each one; the page runs the same command. The placeholders (`{gateway}`, `{testDataKey}`, `{vs:<key>}`, `{json:api-key.json#id}`, `{local:<KEY>}`, `{param:<key>}`, …, with `?` for an optional value) are filled by `bin/env.py`: see `fill_cmd`. |
 | `blazemeter` | The BlazeMeter project and tests (`project`, `tests: [{id, name, title, desc}]`): links and the last report |
 | `perfecto` | The Perfecto row and its links: `title`, `desc`, `autonomous`, `suites: [{name, id?}]` |
 | `control.scripts` | The diagram (`window.DEMO_MAPS[id]`) and the page module (`window.DEMO_PLUGINS[id]`). The server serves only these files, at `/demos/<id>/<file>`. |
@@ -179,13 +179,21 @@ first line of the job log is that command.
 | Action | CLI command |
 | --- | --- |
 | `env.up`, `env.down`, `env.reset`, `env.logs` | `bin/env up|down|reset|logs --name N …` |
-| `tunnel.open`, `tunnel.close` | `bin/env expose --name N --apply`, `bin/env expose --name N --stop` |
+| `env.expose` (`stop: true` to close) | `bin/env expose --name N --apply`, `bin/env expose --name N --stop` |
 | `vs.start`, `vs.stop`, `vs.reset` | `bin/env vs start|stop|reset <key>` (`bin/env vs list`, `bin/env vs status`) |
 | `demo.enable`, `demo.modes` | `bin/env up --name N <flag> on|off <seam flag> <value> …` |
-| `demo.test`, `demo.reset`, `demo.run` | `bin/env run <demo> <key> [--name N] [--<param> <value>]` |
+| `demo.test`, `demo.reset`, `demo.run` | `bin/env run <demo> <key> [--name N] [--<param> <value>]`. An option of a param is a value, or an object `{"value", "label", …}`: the page shows the label, the CLI takes the value. |
 | DriveLink: `env.modes`, `env.pack`, `part.up`, `part.down` | `bin/env up …`, `bin/env pack <template>`, `bin/env isolate <part>`, `bin/env down --name iso-<part>` |
-| DriveLink: `test.api`, `test.part`, `test.conformance`, `bzm.run`, `apimon.run`, `pat.run` | `bin/env run drivelink api|part-<part>|conformance-<which>|bzm --test <id>|apimon|pat --suite <id>` |
-| DriveLink: `pipeline.run`, and `pat.run` without a PAT token | `gh workflow run continuous-testing.yml`, `gh workflow run run-tests.yml -f target=perfecto -f suite=…` (the page then follows the run) |
+| DriveLink: `test.api`, `test.part`, `test.conformance`, `bzm.run`, `apimon.run`, `pat.run`, `pipeline.run` | `bin/env run drivelink api|part-<part>|conformance-<which>|bzm --test <id>|apimon|pat --suite <id>|pipeline`. Without a PAT token, `pat` starts the GitHub workflow "Run tests"; `pipeline` starts "Continuous testing". Both follow the GitHub run to its end. |
+
+**The virtual service gate.** `bin/env run` stops a command when a virtual service that it relies on is not
+`RUNNING`, and names the command that starts it. The page shows the same reason on the row and disables it
+(`bin/vs_gate.py`, one rule for both). A command relies on: its `vs` list; each `{vs:<key>}` in its `run`, `envVars`
+or `cwd`; the virtual services that a part calls, for each `{partPort:<part>}` (the `urlSecret` of each virtual service
+in the `secrets` of the part); the `vs` list of the option chosen for a param (an option object
+`{"value", "label", "vs"}`); and, with `"needs": "env"`, the virtual services that the seams of its demo use in that
+environment (a seam option with `vs`, or the `vs` map `{value: [keys]}` of a seam with `values`). `GET /api/state`
+gives these last ones for each environment and demo (`demos.<id>.vs`).
 
 Arcwell Health and Perfectum have no actions of their own: the page runs their tests, resets and commands with
 `demo.test`, `demo.reset` and `demo.run`.

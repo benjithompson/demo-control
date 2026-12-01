@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import calendar
 import json
 import os
 import re
@@ -59,9 +58,9 @@ SAFE_STATE_KEYS = {"ENV_NAME", "GATEWAY_PORT", "GATEWAY_PUBLIC_URL", "DEBUG", "S
 # --- demos -----------------------------------------------------------------------------------------
 # Every demo describes itself in a manifest, demo.json (see demo_manifests.py). DriveLink is the base demo.
 
-import demo_manifests as MF  # noqa: E402  (the demos with a manifest; see init_demos())
 sys.path.insert(0, str(ROOT / "bin"))
 import bzm_sv  # noqa: E402  (the BlazeMeter SV client of "env vs")
+import demo_manifests as MF  # noqa: E402  (the demos with a manifest; see init_demos(). It imports bin/vs_gate.py)
 
 # --- secrets: read on the server, never sent ------------------------------------------------------
 
@@ -494,36 +493,6 @@ def env_port(name: str) -> int:
     return int(read_props(STATE_DIR / f"{name}.env").get("GATEWAY_PORT") or 0)
 
 
-def gh_workflow_job(workflow: str, fields: dict, cwd: Path = ROOT):
-    def fn(job: Job) -> bool:
-        argv = ["gh", "workflow", "run", workflow, "--ref", "main"]
-        for k, v in fields.items():
-            argv += ["-f", f"{k}={v}"]
-        if not run_cmd(job, argv):
-            return False
-        job.log("Waiting for GitHub to start the run …")
-        run_id = ""
-        for _ in range(12):
-            time.sleep(5)
-            out = subprocess.run(["gh", "run", "list", "--workflow", workflow, "--limit", "1", "--json",
-                                  "databaseId,url,createdAt,event"], capture_output=True, text=True, cwd=cwd).stdout
-            runs = json.loads(out or "[]")
-            if runs and runs[0].get("event") == "workflow_dispatch" and time.time() - iso_ts(runs[0]["createdAt"]) < 120:
-                run_id = str(runs[0]["databaseId"])
-                job.log(f"Run: {runs[0]['url']}")
-                break
-        if not run_id:
-            job.log("GitHub did not show the run. Open the Actions page.")
-            return False
-        return run_cmd(job, ["gh", "run", "watch", run_id, "--exit-status", "--interval", "20"], timeout=5400)
-
-    return fn
-
-
-def iso_ts(s: str) -> float:
-    return calendar.timegm(time.strptime(s.replace("Z", ""), "%Y-%m-%dT%H:%M:%S"))
-
-
 def action(name: str, p: dict) -> Job:
     py = sys.executable
     uv = ["uv", "run", "--quiet"]
@@ -545,14 +514,10 @@ def action(name: str, p: dict) -> Job:
             raise BadRequest("Unknown service.")
         return start_job(name, f"Logs of {s} in {n}", {"type": "logs", "env": n, "node": s}, f"logs:{n}:{s}",
                          lambda j: run_cmd(j, [ENV_CMD, "logs", "--name", n, "--no-follow", "--tail", "150", s], timeout=60))
-    if name == "tunnel.open":
-        n = need_env(p)
-        return start_job(name, f"Open the public URL of {n}", {"type": "tunnel", "env": n}, f"env:{n}",
-                         lambda j: run_cmd(j, [ENV_CMD, "expose", "--name", n, "--apply"], timeout=300))
-    if name == "tunnel.close":
-        n = need_env(p)
-        return start_job(name, f"Close the public URL of {n}", {"type": "tunnel", "env": n}, f"env:{n}",
-                         lambda j: run_cmd(j, [ENV_CMD, "expose", "--name", n, "--stop"], timeout=120))
+    if name == "env.expose":  # env expose --apply, or env expose --stop
+        n, stop = need_env(p), bool(p.get("stop"))
+        return start_job(name, f"{'Close' if stop else 'Open'} the public URL of {n}", {"type": "tunnel", "env": n}, f"env:{n}",
+                         lambda j: run_cmd(j, [ENV_CMD, "expose", "--name", n, "--stop" if stop else "--apply"], timeout=120 if stop else 300))
     if name in ("vs.start", "vs.stop", "vs.reset"):  # env vs <op> <key>
         key = str(p.get("vs", ""))
         if key not in VS_BY_KEY:

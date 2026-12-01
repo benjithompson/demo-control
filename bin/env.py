@@ -32,6 +32,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import bzm_sv
+import vs_gate
 
 BIN = Path(__file__).resolve().parent
 ROOT = BIN.parent  # the demo-control repository: control.local.properties is here
@@ -723,6 +724,37 @@ def sv_client() -> bzm_sv.SV:
         die(str(e))
 
 
+def vs_status(keys: list[str]) -> dict[str, dict]:
+    """key -> {"status", "transactions"} (or {"status": "UNKNOWN", "error"}), read in parallel."""
+    sv, vss = sv_client(), virtual_services()
+
+    def one(k):
+        try:
+            return k, sv.status(int(vss[k][1]["id"]))
+        except bzm_sv.SVError as e:
+            return k, {"status": "UNKNOWN", "error": str(e)}
+    with ThreadPoolExecutor(12) as ex:
+        return dict(ex.map(one, keys))
+
+
+def vs_gate_check(keys: list[str]) -> None:
+    """The gate of "env run": every virtual service that the command relies on must be RUNNING."""
+    if not keys:
+        return
+    vss = virtual_services()
+    names = ", ".join(vss[k][1]["name"] for k in keys)
+    if DRY:
+        say(f"[dry-run] gate: {names} must be RUNNING")
+        return
+    st = vs_status(keys)
+    bad = [k for k in keys if st[k]["status"] != "RUNNING"]
+    if bad:
+        die("Gate: this command relies on virtual services that are not RUNNING: "
+            + ", ".join(f"{vss[k][1]['name']} ({st[k]['status']})" for k in bad)
+            + ". Start them first: " + "; ".join(f"platform/bin/env vs start {k}" for k in bad))
+    say(f"Gate: {names} RUNNING.")
+
+
 def cmd_vs(args: list[str]):
     opts, pos = parse(args, ["--json"])
     op, keys = (pos[0] if pos else "list"), pos[1:]
@@ -735,15 +767,7 @@ def cmd_vs(args: list[str]):
             say(f"{k:<18} {m['id']:<10} {v['name']:<30} {v['id']}  {v.get('for', '')}")
         return
     if op == "status":
-        sv, rows = sv_client(), [(k, vss[k][1]) for k in (keys or vss)]
-
-        def one(kv):
-            try:
-                return kv[0], sv.status(int(kv[1]["id"]))
-            except bzm_sv.SVError as e:
-                return kv[0], {"status": "UNKNOWN", "error": str(e)}
-        with ThreadPoolExecutor(12) as ex:
-            out = dict(ex.map(one, rows))
+        out = vs_status(keys or list(vss))
         if opts.get("--json"):
             print(json.dumps(out))
         else:
@@ -853,6 +877,11 @@ def fill_cmd(text: str, env: Env | None, params: dict) -> str:
     return "".join(out) + text[pos:]
 
 
+def option_values(p: dict) -> list[str]:
+    """The values of a param of a manifest command. An option is a value, or an object {"value", "label", ...}."""
+    return [str(o["value"]) if isinstance(o, dict) else str(o) for o in p.get("options", [])]
+
+
 def cmd_run(args: list[str]):
     if len(args) < 2 or args[0].startswith("--"):
         die("Use: platform/bin/env run <demo> <command> [--name NAME] [--<param> VALUE]. "
@@ -869,8 +898,8 @@ def cmd_run(args: list[str]):
     params = {}
     for k, p in prm.items():
         v = str(opts.get(f"--{k}", p.get("default", "")))
-        if p.get("options") and v not in [str(o) for o in p["options"]]:
-            die(f"--{k} must be one of: {' '.join(p['options'])}")
+        if p.get("options") and v not in option_values(p):
+            die(f"--{k} must be one of: {' '.join(option_values(p))}")
         if not v:
             die(f"--{k} is missing.")
         params[k] = v
@@ -881,6 +910,11 @@ def cmd_run(args: list[str]):
         die(f"Environment {env.name} has no state file. Start it first: platform/bin/env up --name {env.name}")
     if needs == "env" and not demo_on(m, env):
         die(f"{m['name']} is not on in {env.name}: platform/bin/env up --name {env.name} {m['env']['flag']} on")
+    unknown = [k for k in vs_gate.static_vs(MANIFESTS, t) if k not in virtual_services()]
+    if unknown:
+        die(f"The manifest names unknown virtual services: {' '.join(unknown)}")
+    vs_gate_check(list(dict.fromkeys(vs_gate.static_vs(MANIFESTS, t) + vs_gate.option_vs(t, params)
+                                     + (vs_gate.env_vs(m, env.props()) if env and needs == "env" else []))))
     argv = [fill_cmd(a, env, params) for a in t["run"]]
     extra = {k: fill_cmd(v, env, params) for k, v in (t.get("envVars") or {}).items()}
     extra = {k: v for k, v in extra.items() if v}  # an optional value that is not there: the variable is not set
@@ -894,7 +928,7 @@ def cmd_run(args: list[str]):
     if not cwd.is_dir():
         die(f"The folder {cwd} does not exist.")
     try:
-        code = subprocess.run(argv, cwd=str(cwd), env={**os.environ, "PYTHONUNBUFFERED": "1", **extra},
+        code = subprocess.run(argv, cwd=str(cwd), env={**os.environ, "PYTHONUNBUFFERED": "1", "DEMO_CONTROL_DIR": str(ROOT), "SECRETS_DIR": str(SECRETS_DIR), **extra},
                               timeout=int(t.get("timeout", 3600))).returncode
     except subprocess.TimeoutExpired:
         die("Timeout. The command was stopped.")
@@ -909,7 +943,7 @@ def cmd_run_list(demo: str):
     if not m:
         die(f"Unknown demo '{demo}'.")
     for k, t in commands(m).items():
-        opts = " ".join(f"--{p['key']} {'|'.join(p.get('options', [])) or 'VALUE'}" for p in t.get("params", []))
+        opts = " ".join(f"--{p['key']} {'|'.join(option_values(p)) or 'VALUE'}" for p in t.get("params", []))
         say(f"{k:<20} {t.get('title', '')}" + (f"   [{opts}]" if opts else "") + (f"   needs {t['needs']}" if t.get("needs") else ""))
 
 

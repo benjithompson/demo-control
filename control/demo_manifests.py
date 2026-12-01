@@ -21,6 +21,8 @@ import os
 import re
 from pathlib import Path
 
+import vs_gate  # bin/vs_gate.py: the server puts bin on sys.path
+
 S = None                      # the server module
 MANIFESTS: dict[str, dict] = {}
 PLUGINS: dict[str, object] = {}
@@ -144,10 +146,9 @@ def env_state(props: dict) -> dict:
     out = {}
     for i, m in MANIFESTS.items():
         e = m.get("env", {})
-        seams = {}
-        for s in e.get("seams", []):  # defaultFrom: an older state file has no value; it follows another seam
-            seams[s["key"]] = props.get(s["stateKey"]) or seams.get(s.get("defaultFrom", ""), "") or s.get("default", "")
-        out[i] = {"on": bool(m.get("base")) or props.get(e.get("stateKey", ""), "off") == "on", "seams": seams, "health": 0}
+        on = bool(m.get("base")) or props.get(e.get("stateKey", ""), "off") == "on"
+        out[i] = {"on": on, "seams": vs_gate.seam_values(m, props), "health": 0,
+                  "vs": vs_gate.env_vs(m, props) if on else []}  # the virtual services that its seams use here
     return out
 
 
@@ -193,7 +194,7 @@ def _bzm(m: dict) -> dict | None:
 
 def catalog() -> list[dict]:
     """The manifests for the page, without the server-side fields (commands, folders, secret key names)."""
-    out = []
+    out, ms = [], list(MANIFESTS.values())
     for i, m in MANIFESTS.items():
         e = m.get("env", {})
         out.append({
@@ -201,9 +202,9 @@ def catalog() -> list[dict]:
             "env": {k: e.get(k) for k in ("flag", "services", "health", "apiBase", "about", "onConfirm", "offConfirm", "links")} | {"seams": e.get("seams", [])},
             "virtualServices": [{k: v.get(k) for k in ("key", "name", "id", "node", "group", "for", "contract")} | {"hasUrl": bool(vs_url(v["key"]))}
                                 for v in m.get("virtualServices", [])],
-            "tests": [{k: t.get(k) for k in ("key", "title", "type", "needs", "desc", "params", "button")} for t in m.get("tests", [])],
-            "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button")} for r in m.get("resets", [])],
-            "commands": [{k: c.get(k) for k in ("key", "title", "type", "needs", "params")} for c in m.get("commands", [])],
+            "tests": [{k: t.get(k) for k in ("key", "title", "type", "needs", "desc", "params", "button")} | {"vs": vs_gate.static_vs(ms, t)} for t in m.get("tests", [])],
+            "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button")} | {"vs": vs_gate.static_vs(ms, r)} for r in m.get("resets", [])],
+            "commands": [{k: c.get(k) for k in ("key", "title", "type", "needs", "params")} | {"vs": vs_gate.static_vs(ms, c)} for c in m.get("commands", [])],
             "dataTitle": m.get("dataTitle"), "accounts": m.get("accounts"), "perfecto": m.get("perfecto"), "blazemeter": _bzm(m),
             "scripts": [f"/demos/{i}/{Path(s).name}" for s in (m.get("control") or {}).get("scripts", [])],
             "plugin": (PLUGINS[i].catalog() if i in PLUGINS and hasattr(PLUGINS[i], "catalog") else {}),
@@ -272,7 +273,7 @@ def action(name: str, p: dict):
             params = {}
             for prm in t.get("params", []):
                 v = str((p.get("params") or {}).get(prm["key"], ""))
-                if v not in [str(o) for o in prm.get("options", [])] if prm.get("options") else not v:
+                if v not in [str(o["value"]) if isinstance(o, dict) else str(o) for o in prm["options"]] if prm.get("options") else not v:
                     raise BadRequest(f"Choose a value for {prm['label']}.")
                 params[prm["key"]] = v
             argv = [S.ENV_CMD, "run", m["id"], t["key"], *(["--name", n] if n else []), *[a for k, v in params.items() for a in (f"--{k}", v)]]

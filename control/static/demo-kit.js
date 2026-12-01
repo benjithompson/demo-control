@@ -29,17 +29,11 @@
       if (E.health && d.health !== 200) return `Wait until the ${M.short || M.name} API is healthy.`;
       return "";
     }
-    /** The reason a test or a reset cannot run now, or "". */
-    function needWhy(t) {
+    /** The reason a test or a reset cannot run now, or "". params: the values chosen on its row. */
+    function needWhy(t, params = {}) {
       if (t.bzmKey && !ctx.tools().blazemeter) return "Needs the BlazeMeter key (api-key.json).";
-      if (t.needs === "env") return envWhy();
-      const m = /^vs:(.+)$/.exec(t.needs || "");
-      if (m) {
-        const v = (M.virtualServices || []).find((x) => x.key === m[1]);
-        if (v && !v.hasUrl) return `The endpoint of ${v.name} is not in secrets.properties.`;
-        if (ctx.vs(m[1]) !== "RUNNING") return `Start ${vsName(m[1])} first.`;
-      }
-      return "";
+      if (t.needs === "env") { const w = envWhy(); if (w) return w; }
+      return ctx.vsGateWhy(t, params, t.needs === "env" ? st(ctx.env()).vs : []);
     }
 
     /* ---------- generic state for the shell ---------- */
@@ -106,7 +100,7 @@
     const testRows = () => (M.tests || []).map((t) => row("test", t, t.button || "Run")).join("");
     const resetRows = () => (M.resets || []).map((t) => row("reset", t, t.button || t.title)).join("");
     function row(kind, t, btn) {
-      const opts = (t.params || []).map((p) => `<select data-kit-param="${esc(p.key)}" aria-label="${esc(p.label)}">${p.options.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`).join("");
+      const opts = (t.params || []).map((p) => `<select data-kit-param="${esc(p.key)}" aria-label="${esc(p.label)}">${p.options.map((o) => typeof o === "object" ? `<option value="${esc(o.value)}">${esc(o.label || o.value)}</option>` : `<option>${esc(o)}</option>`).join("")}</select>`).join("");
       return `<div class="trow" data-kit-${kind}="${t.key}"><div><b data-kit-title>${esc(t.title.replace("{env}", ctx.envName()))}</b><span class="desc">${esc(t.desc || "")}</span>${opts ? `<div class="opts">${opts}</div>` : ""}<span class="why" hidden></span></div>
         <div class="t-side"><button class="last" type="button" hidden></button><button class="btn sm${kind === "reset" ? " primary" : ""}" type="button" data-kit-go data-label="${esc(btn)}">${esc(btn)}</button></div></div>`;
     }
@@ -154,7 +148,8 @@
         for (const r of $$(`[data-kit-${kind}]`)) {
           const t = (kind === "test" ? M.tests : M.resets).find((x) => x.key === r.dataset[kind === "test" ? "kitTest" : "kitReset"]);
           const mine = (j) => j.kind?.demo === id && j.kind?.key === t.key && (t.needs !== "env" || j.kind?.env === ctx.envName());
-          const running = ctx.runningJob(mine), last = ctx.jobs().find(mine), why = needWhy(t);
+          const params = Object.fromEntries($$("[data-kit-param]", r).map((x) => [x.dataset.kitParam, x.value]));
+          const running = ctx.runningJob(mine), last = ctx.jobs().find(mine), why = needWhy(t, params);
           const w = $(".why", r); w.textContent = why; w.hidden = !why;
           const b = $("[data-kit-go]", r); b.disabled = !!why || !!running; b.textContent = running ? "Running…" : b.dataset.label;
           const l = $(".last", r); l.hidden = !last;
