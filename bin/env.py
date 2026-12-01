@@ -335,17 +335,15 @@ def resolve(env: Env, opts: dict) -> tuple[dict, list[str]]:
             if s.get("flag") in opts:
                 v = opts[s["flag"]]
             else:
-                dflt = vals.get(s.get("defaultFrom"), s.get("default", "")) if s.get("defaultFrom") else s.get("default", "")
-                if s.get("defaultFrom") and not env.props().get(s["stateKey"]):
-                    dflt = env.setting(e["seams"][[x["key"] for x in e["seams"]].index(s["defaultFrom"])]["stateKey"], vals.get(s["defaultFrom"], dflt))
-                v = env.setting(s["stateKey"], dflt)
+                # defaultFrom: with no stored value, the seam follows the value of another seam of this "up"
+                v = env.setting(s["stateKey"], vals.get(s.get("defaultFrom"), s.get("default", "")))
             if "list" in s:
                 v = v.replace(" ", "")
                 for g in [x for x in v.split(",") if x]:
                     if g not in s["list"]:
                         die(f"The group '{g}' is not known. Groups: {' '.join(s['list'])}")
-            elif v not in s.get("values", [v]):
-                die(f"{s['flag']} must be " + " or ".join(f"'{x}'" for x in s["values"]) + ".")
+            elif seam_values(s) and v not in seam_values(s):
+                die(f"{s['flag']} must be " + " or ".join(f"'{x}'" for x in seam_values(s)) + ".")
             vals[s["key"]] = v
         for s in e.get("seams", []):  # --virtual-groups a,b without --gateway: the gateway becomes virtual
             if s.get("implies") and s.get("flag") in opts and vals.get(s["key"]):
@@ -705,12 +703,17 @@ def cmd_isolate(args: list[str]):
     say(f"  Stop               platform/bin/env down --name {env.name}")
 
 
+def seam_values(s: dict) -> list[str]:
+    """The values of a seam: "values", else the "v" of each of its "opts" (the cards of the admin page)."""
+    return s.get("values") or [o["v"] for o in s.get("opts", [])]
+
+
 def usage():
     up = []
     for m in MANIFESTS:
         e = m.get("env", {})
         bits = ([f"[{e['flag']} on|off]"] if not m.get("base") and e.get("flag") else []) + \
-               [f"[{s['flag']} {'a,b' if 'list' in s else '|'.join(s.get('values', []))}]" for s in e.get("seams", []) if s.get("flag")]
+               [f"[{s['flag']} {'a,b' if 'list' in s else '|'.join(seam_values(s))}]" for s in e.get("seams", []) if s.get("flag")]
         if bits:
             up.append(f"          {m['name']}: " + " ".join(bits))
     parts = "|".join(E.get("parts", {}))

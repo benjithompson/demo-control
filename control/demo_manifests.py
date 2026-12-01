@@ -250,7 +250,8 @@ def _fill(text: str, n: str | None, params: dict | None = None) -> str:
     return text.replace("{env}", n or "")
 
 
-def _on(m: dict, n: str) -> bool:
+def demo_on(m: dict, n: str) -> bool:
+    """Is the add-on demo m on in the environment n? (Plug-ins use it too.)"""
     return S.read_props(S.STATE_DIR / f"{n}.env").get(m["env"]["stateKey"]) == "on"
 
 
@@ -269,7 +270,7 @@ def action(name: str, p: dict):
                                lambda j: S.run_cmd(j, [S.ENV_CMD, "up", "--name", n, e["flag"], want], timeout=1500))
         if name == "demo.modes":
             n = S.need_env(p)
-            if not _on(m, n):
+            if not demo_on(m, n):
                 raise BadRequest(f"{m['name']} is not on in {n}. Turn it on on the Test environments page first.")
             want = p.get("seams") or {}
             argv, words = [S.ENV_CMD, "up", "--name", n, e["flag"], "on"], []
@@ -289,7 +290,7 @@ def action(name: str, p: dict):
             n = None
             if t.get("needs") == "env":
                 n = S.need_env(p)
-                if not _on(m, n):
+                if not demo_on(m, n):
                     raise BadRequest(f"{m['name']} is not on in {n}.")
             if t.get("bzmKey") and not S.bzm_key():
                 raise BadRequest("This needs the BlazeMeter key (api-key.json).")

@@ -10,7 +10,7 @@ Owner: Platform Engineering.
 
 The server binds 127.0.0.1 only. It runs a fixed list of actions (no free commands): the `env`
 command, the virtual service REST API, the test scripts of the repository, and GitHub workflows.
-It reads the keys from the gitignored files at the repository root and never sends a key, a token or
+It reads the keys from the gitignored key files in SECRETS_DIR and never sends a key, a token or
 a virtual service endpoint to the browser. Job output is scrubbed of every known secret value.
 
 Python 3.9+, standard library only.
@@ -266,7 +266,7 @@ def bzm_project_url(project="") -> str:
 def sv_call(method: str, path: str, timeout: int = 60):
     k = bzm_key()
     if not k:
-        raise RuntimeError("No BlazeMeter API key. Put api-key.json in the repository root.")
+        raise RuntimeError("No BlazeMeter API key. Put api-key.json in SECRETS_DIR.")
     if not WORKSPACE and not path.startswith("http"):
         raise RuntimeError("No BlazeMeter workspace. Set BZM_WORKSPACE in control.local.properties.")
     url = path if path.startswith("http") else f"{SV_API}/workspaces/{WORKSPACE}{path}"
@@ -556,11 +556,12 @@ def reports(force: bool = False) -> dict:
 
 def catalog() -> dict:
     """The demos (in the order of their manifests) and their catalogs. The base demo adds its keys at the top level."""
+    manifests = MF.catalog()
     return {
         **MF.catalog_top(),
         "services": SERVICES,
-        "demos": [{"id": m["id"], "name": m["name"], "tagline": m["tagline"]} for m in MF.catalog()],
-        "manifests": MF.catalog(),
+        "demos": [{"id": m["id"], "name": m["name"], "tagline": m["tagline"]} for m in manifests],
+        "manifests": manifests,
     }
 
 
@@ -662,7 +663,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DriveLinkControl/1"
+    server_version = "DemoControl/1"
 
     def log_message(self, fmt, *args):  # quiet
         pass
