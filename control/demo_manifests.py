@@ -203,6 +203,7 @@ def catalog() -> list[dict]:
                                 for v in m.get("virtualServices", [])],
             "tests": [{k: t.get(k) for k in ("key", "title", "type", "needs", "desc", "params", "button")} for t in m.get("tests", [])],
             "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button")} for r in m.get("resets", [])],
+            "commands": [{k: c.get(k) for k in ("key", "title", "type", "needs", "params")} for c in m.get("commands", [])],
             "dataTitle": m.get("dataTitle"), "accounts": m.get("accounts"), "perfecto": m.get("perfecto"), "blazemeter": _bzm(m),
             "scripts": [f"/demos/{i}/{Path(s).name}" for s in (m.get("control") or {}).get("scripts", [])],
             "plugin": (PLUGINS[i].catalog() if i in PLUGINS and hasattr(PLUGINS[i], "catalog") else {}),
@@ -224,33 +225,8 @@ def script(demo: str, name: str) -> Path | None:
 
 # --- generic actions --------------------------------------------------------------------------------
 
-def _fill(text: str, n: str | None, params: dict | None = None) -> str:
-    """Placeholders, filled on the server only: {gateway} (the gateway of the environment), {env}, {python},
-    {testDataKey} (the test data key of the environment), {vs:<key>} (the endpoint of a virtual service),
-    {param:<key>} (a value that the page chose from the options of the manifest)."""
-    import sys
-    for key, v in (params or {}).items():
-        text = text.replace("{param:" + key + "}", v)
-    if "{param:" in text:
-        raise S.BadRequest("A parameter is missing.")
-    if "{testDataKey}" in text:
-        if not n:
-            raise S.BadRequest("This needs an environment.")
-        text = text.replace("{testDataKey}", S.env_key(n))
-    text = text.replace("{python}", sys.executable)
-    if "{gateway}" in text:
-        if not n:
-            raise S.BadRequest("This needs an environment.")
-        text = text.replace("{gateway}", f"http://localhost:{S.env_port(n)}")
-    for key in re.findall(r"\{vs:([\w-]+)\}", text):
-        u = vs_url(key)
-        if not u:
-            raise S.BadRequest(f"The endpoint of virtual service {key} is not in secrets.properties.")
-        text = text.replace("{vs:" + key + "}", u)
-    return text.replace("{env}", n or "")
-
-
-def _on(m: dict, n: str) -> bool:
+def demo_on(m: dict, n: str) -> bool:
+    """Is the add-on demo m on in the environment n? (Plug-ins use it too.)"""
     return S.read_props(S.STATE_DIR / f"{n}.env").get(m["env"]["stateKey"]) == "on"
 
 
@@ -269,7 +245,7 @@ def action(name: str, p: dict):
                                lambda j: S.run_cmd(j, [S.ENV_CMD, "up", "--name", n, e["flag"], want], timeout=1500))
         if name == "demo.modes":
             n = S.need_env(p)
-            if not _on(m, n):
+            if not demo_on(m, n):
                 raise BadRequest(f"{m['name']} is not on in {n}. Turn it on on the Test environments page first.")
             want = p.get("seams") or {}
             argv, words = [S.ENV_CMD, "up", "--name", n, e["flag"], "on"], []
@@ -281,34 +257,32 @@ def action(name: str, p: dict):
                 words.append(f"{s['title']} {next(o['name'] for o in s['opts'] if o['v'] == v).lower()}")
             return S.start_job(name, f"{m['name']} in {n}: " + ", ".join(words), {**kind, "type": "env", "env": n, "seams": True},
                                f"env:{n}", lambda j: S.run_cmd(j, argv, timeout=1500))
-        if name in ("demo.test", "demo.reset"):
-            items = m.get("tests" if name == "demo.test" else "resets", [])
+        if name in ("demo.test", "demo.reset", "demo.run"):  # env run <demo> <key> [--name N] [--<param> V]
+            items = m.get({"demo.test": "tests", "demo.reset": "resets", "demo.run": "commands"}[name], [])
             t = next((x for x in items if x["key"] == p.get("key")), None)
             if not t:
                 raise BadRequest("Unknown test or reset.")
             n = None
-            if t.get("needs") == "env":
+            if t.get("needs") == "env" or re.search(r"\{(gateway|gatewayPort|env|testDataKey)\??\}", json.dumps(t)):
                 n = S.need_env(p)
-                if not _on(m, n):
-                    raise BadRequest(f"{m['name']} is not on in {n}.")
+            if t.get("needs") == "env" and not demo_on(m, n):
+                raise BadRequest(f"{m['name']} is not on in {n}.")
             if t.get("bzmKey") and not S.bzm_key():
                 raise BadRequest("This needs the BlazeMeter key (api-key.json).")
             params = {}
             for prm in t.get("params", []):
                 v = str((p.get("params") or {}).get(prm["key"], ""))
-                if v not in prm["options"]:
+                if v not in [str(o) for o in prm.get("options", [])] if prm.get("options") else not v:
                     raise BadRequest(f"Choose a value for {prm['label']}.")
                 params[prm["key"]] = v
-            argv = [_fill(a, n, params) for a in t["run"]]
-            env = {k: _fill(v, n, params) for k, v in (t.get("envVars") or {}).items()}
-            cwd = (m["_dir"] / t.get("cwd", ".")).resolve()
-            label = f"{m['short'] if 'short' in m else m['name']} · " + _fill(t.get("label") or t["title"], n) \
+            argv = [S.ENV_CMD, "run", m["id"], t["key"], *(["--name", n] if n else []), *[a for k, v in params.items() for a in (f"--{k}", v)]]
+            label = f"{m['short'] if 'short' in m else m['name']} · " + (t.get("label") or t["title"]).replace("{env}", n or "") \
                 + (" · " + ", ".join(params.values()) if params else "") + (f" on {n}" if n and "{env}" not in t["title"] else "")
             lock = t.get("lock") or f"{m['id']}:{t['key']}:{n or ''}"
             if "{testDataKey}" in json.dumps(t):
                 S.SCRUB.vals = S.secret_values()  # the test data key of this environment is then scrubbed from the log
-            return S.start_job(name, label, {**kind, "type": t.get("type", "test"), "key": t["key"], **({"env": n} if n else {})}, lock,
-                               lambda j: S.run_cmd(j, argv, cwd=cwd, env=env, timeout=int(t.get("timeout", 600))))
+            return S.start_job(name, label, {**kind, "type": t.get("type", "test"), "key": t["key"], "params": params, **({"env": n} if n else {})}, lock,
+                               lambda j: S.run_cmd(j, argv, timeout=int(t.get("timeout", 600)) + 60))
         raise BadRequest("Unknown action.")
     for i, mm in MANIFESTS.items():
         c = mm.get("control") or {}

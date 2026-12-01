@@ -4,7 +4,7 @@
    - switches: one card for each seam (Real or Virtual), applied with the action demo.modes,
    - vsRows: its virtual services with Start and Stop,
    - testRows / resetRows: its tests and resets (actions demo.test, demo.reset), with the reason a row cannot run,
-   - perfectoRow: the link to its Perfecto suite.
+   - perfectoRow: the links to its Perfecto suites (manifest perfecto.suites: [{name, id?}]).
    A module adds only what is special to its demo. */
 (function () {
   "use strict";
@@ -102,7 +102,7 @@
     });
     const vsRows = () => (M.virtualServices || []).map((v) => `
       <div class="trow" data-kit-vs="${v.key}"><div><b>${esc(v.name)}</b><span class="desc">${esc(v.for || "")}${v.contract ? ` · contract <span class="mono">${esc(v.contract.split("/").pop())}</span>` : ""}</span><span class="why" hidden></span></div>
-        <div class="t-side"><span class="state" data-kit-vsst></span><button class="btn sm" type="button" data-kit-vsop="deploy">Start</button><button class="btn sm" type="button" data-kit-vsop="stop">Stop</button></div></div>`).join("");
+        <div class="t-side"><span class="state" data-kit-vsst></span><button class="btn sm" type="button" data-kit-vsop="start">Start</button><button class="btn sm" type="button" data-kit-vsop="stop">Stop</button></div></div>`).join("");
     const testRows = () => (M.tests || []).map((t) => row("test", t, t.button || "Run")).join("");
     const resetRows = () => (M.resets || []).map((t) => row("reset", t, t.button || t.title)).join("");
     function row(kind, t, btn) {
@@ -114,8 +114,8 @@
         <div class="tlinks" data-kit-bzm="${t.id}"></div><span class="why">${esc(t.why || "Start it in BlazeMeter. It uses BlazeMeter engine time.")}</span></div><div class="t-side"></div></div>`).join("");
     const perfectoRow = () => {
       const p = M.perfecto; if (!p) return "";
-      return `<div class="trow"><div><b>${esc(p.title || "Perfecto")}</b><span class="desc">${esc(p.desc || "")}${p.suite ? ` Suite “${esc(p.suite)}”.` : ""}</span>
-        <div class="tlinks"><div class="tl-line">${p.autonomous ? ctx.extLink("Autonomous Testing", p.autonomous) : ""}${(p.suites || []).map((x) => `<span class="tl-item">${esc(x.name)} <small class="muted">suite ${x.id}</small></span>`).join("")}${ctx.extLink("Smart Reporting", ctx.cat()?.reportLinks?.perfectoReporting)}</div></div>
+      return `<div class="trow"><div><b>${esc(p.title || "Perfecto")}</b><span class="desc">${esc(p.desc || "")}</span>
+        <div class="tlinks"><div class="tl-line">${p.autonomous ? ctx.extLink("Autonomous Testing", p.autonomous) : ""}${(p.suites || []).map((x) => `<span class="tl-item">${esc(x.name)}${x.id ? ` <small class="muted">suite ${x.id}</small>` : ""}</span>`).join("")}${ctx.extLink("Smart Reporting", ctx.cat()?.reportLinks?.perfectoReporting)}</div></div>
         <span class="why">Start the suite in Autonomous Testing. It uses Perfecto browser or device time.</span></div><div class="t-side"></div></div>`;
     };
     /** Wire every kit row under root. Call once after the rows are in the page. */
@@ -146,7 +146,7 @@
         const d = $("[data-kit-vsst]", r);
         d.className = "state " + (vbusy ? "warn busy" : s === "RUNNING" ? "sv" : "");
         d.textContent = vbusy ? "Working…" : s === "RUNNING" ? "Running" : s === "…" ? "…" : s === "NOT_DEPLOYED" ? "Not deployed" : s.charAt(0) + s.slice(1).toLowerCase();
-        $("[data-kit-vsop=deploy]", r).hidden = s === "RUNNING" || s === "…";
+        $("[data-kit-vsop=start]", r).hidden = s === "RUNNING" || s === "…";
         $("[data-kit-vsop=stop]", r).hidden = s !== "RUNNING";
         $$("[data-kit-vsop]", r).forEach((b) => { b.disabled = !!vbusy; });
       }
@@ -184,6 +184,6 @@
       if (M.blazemeter) ctx.loadReports();
     }
 
-    return { st, seamNow, envWhy, needWhy, status, hint, virtualInUse, envPanel, updateEnvPanel, SW, vsRows, testRows, resetRows, bzmRows, perfectoRow, wire, update, buildPages };
+    return { st, seamNow, lastHtml, envWhy, needWhy, status, hint, virtualInUse, envPanel, updateEnvPanel, SW, vsRows, testRows, resetRows, bzmRows, perfectoRow, wire, update, buildPages };
   };
 })();

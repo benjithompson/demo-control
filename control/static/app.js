@@ -292,7 +292,7 @@
       f.addEventListener("click", (ev) => {
         const b = ev.target.closest("[data-vsstart]"); if (!b) return;
         ev.preventDefault();
-        for (const k of b.dataset.vsstart.split(",")) act("vs.deploy", { vs: k });
+        for (const k of b.dataset.vsstart.split(",")) act("vs.start", { vs: k });
       });
       f.addEventListener("submit", async (ev) => {
         ev.preventDefault();
