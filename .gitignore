@@ -1,0 +1,5 @@
+# Local settings: the folders of the demos and of the key files on this machine (see README.md)
+control.local.properties
+__pycache__/
+.playwright-mcp/
+.DS_Store

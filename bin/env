@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# env: start, stop, check and expose demo environments. The engine is env.py (Python 3.9+, standard library only);
+# the demos describe themselves in their demo.json. Run "bin/env help" for the commands.
+exec python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/env.py" "$@"
