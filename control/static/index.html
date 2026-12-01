@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Demo Control</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23C2410C'/%3E%3Cpath d='M9 22V10h6.5a6 6 0 010 12z' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-area="home">
+
+<!-- ===================== Home: the diagram, for customers ===================== -->
+<div class="home" id="home">
+  <header class="topbar">
+    <div class="menu">
+      <button class="btn icon-btn" type="button" id="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-pop">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg><span>Menu</span>
+      </button>
+      <div class="menu-pop" id="menu-pop" role="menu" hidden>
+        <div class="menu-sec"><span class="eyebrow" id="menu-app-label">App to demo</span>
+          <div class="seg seg-sm app-seg" role="group" aria-labelledby="menu-app-label">
+          </div>
+        </div>
+        <div class="menu-sep" role="separator"></div>
+        <a href="#/admin" role="menuitem" class="menu-main"><b>Admin console</b><small>Environments, routing, tests and virtual services of this demo</small></a>
+        <div class="menu-sep" role="separator"></div>
+        <div id="menu-links"></div>
+      </div>
+    </div>
+    <a class="brand" href="#/" aria-label="Demo Control, the diagram">
+      <span class="logo" aria-hidden="true">D</span>
+      <span><b id="brand-name"></b><small>Where Perforce testing fits</small></span>
+    </a>
+    <div class="views">
+      <div class="seg" role="group" aria-label="Diagram view">
+        <button type="button" id="view-arch" aria-pressed="true">Architecture</button>
+        <button type="button" id="view-layers" aria-pressed="false">Layers</button>
+      </div>
+      <div class="seg seg-level" id="level-seg" role="group" aria-label="Level of detail of the architecture diagram">
+        <button type="button" id="level-high" aria-pressed="false" title="One card for each component">High level</button>
+        <button type="button" id="level-detail" aria-pressed="true" title="Each service, virtual service, partner and gateway route">Detailed</button>
+      </div>
+    </div>
+    <div class="topbar-end">
+      <a class="envchip" id="home-env" href="#/admin/environment" title="The environment that the diagram shows. Select to see or change the environments."></a>
+    </div>
+  </header>
+
+  <main class="stage" aria-label="System diagram of the demo">
+  </main>
+
+  <footer class="caption">
+    <p class="ticker"><span class="dot" id="tick-dot" aria-hidden="true"></span><span id="ticker" aria-live="polite">Connecting…</span></p>
+    <div class="shows" role="group" aria-label="Show where each product fits">
+      <span class="eyebrow">Show</span>
+      <span class="shows-list" id="shows-list"></span>
+    </div>
+  </footer>
+</div>
+
+<!-- ===================== Admin console: every control ===================== -->
+<div class="admin" id="admin">
+  <aside class="sidebar" aria-label="Admin console">
+    <a class="brand" href="#/" aria-label="Back to the diagram">
+      <span class="logo" aria-hidden="true">D</span>
+      <span><b>Demo Control</b><small>Admin console · <span id="side-brand"></span></small></span>
+    </a>
+    <a class="back" href="#/"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>Back to the diagram</a>
+
+    <!-- What the pages show: one environment (a copy of the platform on this machine), and one app inside it. -->
+    <div class="ctxbox">
+      <a class="ctx-env" href="#/admin/environment" title="See and change the environments">
+        <span class="eyebrow">Environment</span>
+        <span class="ctx-name" id="ctx-env-name"></span>
+        <span class="env-state" id="env-state"></span>
+        <span class="ctx-change">Change</span>
+      </a>
+      <div class="ctx-app">
+        <span class="eyebrow" id="ctx-app-label">App in this environment</span>
+        <div class="seg seg-sm app-seg" role="group" aria-labelledby="ctx-app-label">
+        </div>
+        <p class="hint" id="ctx-hint"></p>
+      </div>
+    </div>
+
+    <nav class="sidenav" aria-label="Admin pages">
+      <a href="#/admin/environment" data-page="environment"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Test environments</a>
+      <a href="#/admin/virtual-services" data-page="virtual-services"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 2h7.5A1.5 1.5 0 0 1 14 3.5V11"/></svg>Virtual services</a>
+      <a href="#/admin/tests" data-page="tests"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.5 8z"/></svg>Run tests</a>
+      <a href="#/admin/parts" data-page="parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>One service alone</a>
+      <a href="#/admin/activity" data-page="activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-run" hidden></span></a>
+    </nav>
+
+    <div class="side-foot">
+      <span class="eyebrow">Consoles</span>
+      <div class="side-links" id="side-links"></div>
+    </div>
+  </aside>
+
+  <main class="admin-main">
+    <section class="page" id="p-environment" aria-labelledby="h-environment">
+      <header class="page-head"><h1 id="h-environment">Test environments</h1><p>A test environment is a running copy of the apps on this machine, with its own test data. Your BlazeMeter and Perfecto tests run against it. Each one also has its own choice of virtual services, so you can keep one environment fully real and another one partly virtual.</p></header>
+      <div class="page-body" id="b-environment"></div>
+    </section>
+    <section class="page" id="p-tests" aria-labelledby="h-tests">
+      <header class="page-head"><h1 id="h-tests">Run tests</h1><p id="tests-lead">Run a test against the selected environment. A test that uses devices, engines or the pipeline asks first.</p></header>
+      <div class="page-body" id="b-tests"></div>
+    </section>
+    <section class="page" id="p-virtual-services" aria-labelledby="h-vs">
+      <header class="page-head"><h1 id="h-vs">Virtual services</h1><p>A BlazeMeter virtual service answers in place of a part of the system. Use one when the real part is missing, not built yet, shared, or hard to control, so your BlazeMeter and Perfecto tests can still run. Nothing changes in the apps: only who answers.</p></header>
+      <div class="page-body" id="b-virtual-services"></div>
+    </section>
+    <section class="page" id="p-parts" aria-labelledby="h-parts">
+      <header class="page-head"><h1 id="h-parts">One service alone</h1><p>Start one service by itself. BlazeMeter virtual services answer for everything it calls, so you can test it without the rest of the system.</p></header>
+      <div class="page-body" id="b-parts"></div>
+    </section>
+    <section class="page" id="p-activity" aria-labelledby="h-activity">
+      <header class="page-head"><h1 id="h-activity">Activity</h1><p>The jobs of this session. Select a job to read its log and its report links.</p></header>
+      <div class="page-body"><div class="panel flush"><div class="jobs" id="jobs"></div></div></div>
+    </section>
+  </main>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <div><b id="drawer-title"></b><small id="drawer-sub"></small></div>
+    <div class="drawer-tools">
+      <span id="drawer-links"></span>
+      <button class="btn danger" id="drawer-cancel" type="button">Cancel job</button>
+      <button class="btn" id="drawer-close" type="button" aria-label="Close the log">Close</button>
+    </div>
+  </div>
+  <pre class="log" id="drawer-log"></pre>
+</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal-card">
+    <h2 id="modal-title"></h2>
+    <p id="modal-text"></p>
+    <div class="modal-actions">
+      <button class="btn" id="modal-no" type="button">Cancel</button>
+      <button class="btn primary" id="modal-yes" type="button">Continue</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="map.js"></script>
+<script src="demo-kit.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

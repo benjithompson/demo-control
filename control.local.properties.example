@@ -1,0 +1,21 @@
+# Local settings of Demo Control on this machine. Copy this file to control.local.properties (gitignored)
+# and set the values. A process environment variable with the same name wins over a value in the file.
+
+# The demos: folders with demo.json, or folders of such folders. ":" between folders.
+DEMO_DIRS=/path/to/drivelink-app-demo/demos
+
+# The key files (api-key.json, secrets.properties, perfecto-api-key.json, ...). Default: the home of the base demo.
+SECRETS_DIR=/path/to/drivelink-app-demo
+
+# BlazeMeter: the IDs of the account and the workspace that hold the virtual services and the tests of the demos,
+# and the project of a demo whose demo.json names none. They are in the address of a BlazeMeter page:
+# https://a.blazemeter.com/app/#/accounts/<BZM_ACCOUNT>/workspaces/<BZM_WORKSPACE>/projects/<BZM_PROJECT>/...
+BZM_ACCOUNT=000000
+BZM_WORKSPACE=0000000
+BZM_PROJECT=0000000
+
+# Perfectum: the folders of its two Demo Apps (separate projects).
+PERFECTUM_WEBAPP_DIR=/path/to/the/web/demo/app
+PERFECTUM_MOBILEAPP_DIR=/path/to/the/android/demo/app
+# Optional: the folder in the Perfecto repository for the Android Demo App APK.
+# PERFECTUM_PERFECTO_FOLDER=<the folder in the Perfecto repository>

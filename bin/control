@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Owner: Platform Engineering.
+# control: start Demo Control, the local web page that runs and presents the demos.
+#   bin/control [--port N] [--no-open]
+# The page is at http://127.0.0.1:18000/ (this machine only). Ctrl-C stops it.
+set -euo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+OPEN="--open"
+ARGS=()
+for a in "$@"; do
+  if [ "$a" = "--no-open" ]; then OPEN=""; else ARGS+=("$a"); fi
+done
+exec python3 "$ROOT/control/server.py" ${OPEN:+"$OPEN"} ${ARGS[@]+"${ARGS[@]}"}
