@@ -28,7 +28,10 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import bzm_sv
 
 BIN = Path(__file__).resolve().parent
 ROOT = BIN.parent  # the demo-control repository: control.local.properties is here
@@ -120,6 +123,9 @@ COMPOSE = [bpath(p) for p in E["compose"]]
 PROJECT_DIR = COMPOSE[0].parent
 STATE_DIR = bpath(E["stateDir"])
 SECRETS_FILE = Path(os.environ.get("DRIVELINK_SECRETS_FILE") or bpath(E["secretsFile"]))
+LOCAL = read_props(ROOT / "control.local.properties")
+# The folder of the key files (api-key.json, ...): SECRETS_DIR, else the home folder of the base demo.
+SECRETS_DIR = Path(os.environ.get("SECRETS_DIR") or LOCAL.get("SECRETS_DIR") or BASE["_dir"] / BASE.get("home", ".")).expanduser().resolve()
 BASE_ENV_FILE = next((bpath(p) for p in E["envFiles"] if bpath(p).is_file()), bpath(E["envFiles"][-1]))
 
 
@@ -263,7 +269,7 @@ def seams() -> list[tuple[dict, dict]]:
     return [(m, s) for m in MANIFESTS for s in m.get("env", {}).get("seams", [])]
 
 
-FLAGS_NOVALUE = {"--volumes", "--debug", "--no-debug", "--no-follow", "--apply", "--stop", "--force", "--dev-secrets", "--random-secrets", "--allow-dev-secrets", "--dry-run"}
+FLAGS_NOVALUE = {"--volumes", "--debug", "--no-debug", "--no-follow", "--apply", "--stop", "--force", "--dev-secrets", "--random-secrets", "--allow-dev-secrets", "--dry-run", "--json"}
 
 
 def up_flags() -> list[str]:
@@ -703,6 +709,210 @@ def cmd_isolate(args: list[str]):
     say(f"  Stop               platform/bin/env down --name {env.name}")
 
 
+# --- virtual services -----------------------------------------------------------------------------
+
+def virtual_services() -> dict[str, tuple[dict, dict]]:
+    """key -> (manifest, virtual service) for every virtual service of every manifest."""
+    return {v["key"]: (m, v) for m in MANIFESTS for v in m.get("virtualServices", [])}
+
+
+def sv_client() -> bzm_sv.SV:
+    try:
+        return bzm_sv.SV(bzm_sv.load_key(SECRETS_DIR), os.environ.get("BZM_WORKSPACE") or LOCAL.get("BZM_WORKSPACE", ""), log=say)
+    except bzm_sv.SVError as e:
+        die(str(e))
+
+
+def cmd_vs(args: list[str]):
+    opts, pos = parse(args, ["--json"])
+    op, keys = (pos[0] if pos else "list"), pos[1:]
+    vss = virtual_services()
+    for k in keys:
+        if k not in vss:
+            die(f"Unknown virtual service '{k}'. Run: platform/bin/env vs list")
+    if op == "list":
+        for k, (m, v) in vss.items():
+            say(f"{k:<18} {m['id']:<10} {v['name']:<30} {v['id']}  {v.get('for', '')}")
+        return
+    if op == "status":
+        sv, rows = sv_client(), [(k, vss[k][1]) for k in (keys or vss)]
+
+        def one(kv):
+            try:
+                return kv[0], sv.status(int(kv[1]["id"]))
+            except bzm_sv.SVError as e:
+                return kv[0], {"status": "UNKNOWN", "error": str(e)}
+        with ThreadPoolExecutor(12) as ex:
+            out = dict(ex.map(one, rows))
+        if opts.get("--json"):
+            print(json.dumps(out))
+        else:
+            for k, r in out.items():
+                say(f"{k:<18} {r['status']:<14} {r.get('error', '')}")
+        return
+    if op in ("start", "stop", "reset"):
+        if len(keys) != 1:
+            die(f"Name one virtual service: platform/bin/env vs {op} <key>")
+        m, v = vss[keys[0]]
+        if DRY:
+            say(f"[dry-run] {op} {v['name']} ({v['id']})")
+            return
+        try:
+            ok = sv_client().run(op, int(v["id"]), v["name"])
+        except bzm_sv.SVError as e:
+            die(str(e))
+        if not ok:
+            raise SystemExit(1)
+        return
+    die(f"Unknown vs command '{op}'. Use list, status, start, stop or reset.")
+
+
+# --- run: the tests, resets and commands of the manifests -----------------------------------------
+
+def commands(m: dict) -> dict[str, dict]:
+    """The commands of a demo that "env run" knows: its "tests", "resets" and "commands", by key."""
+    return {c["key"]: c for part in ("tests", "resets", "commands") for c in m.get(part, [])}
+
+
+def demo_on(m: dict, env: Env) -> bool:
+    return bool(m.get("base")) or env.props().get(m.get("env", {}).get("stateKey", "")) == "on"
+
+
+PLACEHOLDER = re.compile(r"\{(gateway|gatewayPort|env|testDataKey|python|secretsDir|vs|secret|local|file|json|partPort|param)(\?)?(?::([\w.#-]+))?\}")
+
+
+class _Missing(Exception):
+    pass
+
+
+def fill_cmd(text: str, env: Env | None, params: dict) -> str:
+    """The placeholders of a manifest command:
+      {gateway}, {gatewayPort}, {env}, {testDataKey}   the gateway URL, its port, the name and the test data key of the
+                                                       environment (--name)
+      {python}, {secretsDir}                           this Python; the folder of the key files (SECRETS_DIR)
+      {vs:<key>}                                       the endpoint of a virtual service (its urlSecret in the secrets file)
+      {secret:<KEY>}                                   a key of the secrets file
+      {local:<KEY>}                                    a key of the process environment or control.local.properties
+      {file:<name>}, {json:<name>#<field>}             a key file in SECRETS_DIR (text), or one field of a JSON key file
+      {partPort:<part>}                                the port of a part that runs alone (env isolate <part>)
+      {param:<key>}                                    the value of the option --<key>
+    With "?" (for example {gateway?} or {vs?:patient-api}), a value that is not there makes the whole argument or
+    variable empty, and the command itself decides whether it needs it."""
+    vss = virtual_services()
+
+    def value(name: str, key: str | None) -> str:
+        if name == "param":
+            if key not in params:
+                die(f"The option --{key} is missing.")
+            return params[key]
+        if name == "python":
+            return sys.executable
+        if name == "secretsDir":
+            return str(SECRETS_DIR)
+        if name in ("gateway", "gatewayPort", "env", "testDataKey"):
+            if not env:
+                raise _Missing("This needs an environment: add --name NAME.")
+            return {"gateway": env.gateway_url, "env": lambda: env.name, "testDataKey": env.test_data_key,
+                    "gatewayPort": lambda: env.setting("GATEWAY_PORT", str(E.get("defaultPort", 8000)))}[name]()
+        if name in ("vs", "secret"):
+            secret = vss.get(key, ({}, {}))[1].get("urlSecret") if name == "vs" else key
+            if not secret:
+                die(f"The virtual service {key} has no urlSecret in its manifest.")
+            v = read_props(SECRETS_FILE).get(secret, "")
+            if not v:
+                raise _Missing(f"{secret} is not in {SECRETS_FILE.name}.")
+            return v.rstrip("/")
+        if name in ("file", "json"):
+            fname, _, field = key.partition("#")
+            try:
+                v = (SECRETS_DIR / fname).read_text().strip()
+                v = str(json.loads(v).get(field, "")) if name == "json" else v
+            except (OSError, ValueError, AttributeError):
+                v = ""
+            if not v:
+                raise _Missing(f"{fname} is not in {SECRETS_DIR} (SECRETS_DIR).")
+            return v
+        if name == "partPort":
+            if key not in E.get("parts", {}):
+                die(f"Unknown part '{key}'.")
+            return Env(f"iso-{key}").setting("ISOLATE_PORT", str(E["parts"][key].get("port", 18090)))
+        v = os.environ.get(key) or LOCAL.get(key, "")  # local
+        if not v:
+            raise _Missing(f"Set {key} in control.local.properties of demo-control.")
+        return str(Path(v).expanduser())
+
+    out, pos = [], 0
+    for mt in PLACEHOLDER.finditer(text):
+        try:
+            out += [text[pos:mt.start()], value(mt.group(1), mt.group(3))]
+        except _Missing as e:
+            if mt.group(2):
+                return ""
+            die(str(e))
+        pos = mt.end()
+    return "".join(out) + text[pos:]
+
+
+def cmd_run(args: list[str]):
+    if len(args) < 2 or args[0].startswith("--"):
+        die("Use: platform/bin/env run <demo> <command> [--name NAME] [--<param> VALUE]. "
+            "Run: platform/bin/env run <demo> to list the commands.")
+    m = next((x for x in MANIFESTS if x["id"] == args[0]), None)
+    if not m:
+        die(f"Unknown demo '{args[0]}'. Demos: {' '.join(x['id'] for x in MANIFESTS)}")
+    cmds = commands(m)
+    t = cmds.get(args[1])
+    if not t:
+        die(f"{m['name']} has no command '{args[1]}'. Commands: {' '.join(cmds)}")
+    prm = {p["key"]: p for p in t.get("params", [])}
+    opts, _ = parse(args[2:], ["--name"] + [f"--{k}" for k in prm])
+    params = {}
+    for k, p in prm.items():
+        v = str(opts.get(f"--{k}", p.get("default", "")))
+        if p.get("options") and v not in [str(o) for o in p["options"]]:
+            die(f"--{k} must be one of: {' '.join(p['options'])}")
+        if not v:
+            die(f"--{k} is missing.")
+        params[k] = v
+    needs = t.get("needs", "")
+    blob = json.dumps({k: t.get(k) for k in ("run", "envVars", "cwd")})
+    env = env_of(opts) if needs == "env" or "--name" in opts or re.search(r"\{(gateway|gatewayPort|env|testDataKey)\}", blob) else None
+    if env and not env.state.is_file():
+        die(f"Environment {env.name} has no state file. Start it first: platform/bin/env up --name {env.name}")
+    if needs == "env" and not demo_on(m, env):
+        die(f"{m['name']} is not on in {env.name}: platform/bin/env up --name {env.name} {m['env']['flag']} on")
+    argv = [fill_cmd(a, env, params) for a in t["run"]]
+    extra = {k: fill_cmd(v, env, params) for k, v in (t.get("envVars") or {}).items()}
+    extra = {k: v for k, v in extra.items() if v}  # an optional value that is not there: the variable is not set
+    cwd = Path(fill_cmd(t.get("cwd", "."), env, params))
+    cwd = cwd if cwd.is_absolute() else mpath(m, str(cwd))
+    # The command line as written in the manifest: the filled values can hold a key or an endpoint.
+    shown = [re.sub(r"\{param:([\w-]+)\}", lambda x: params.get(x.group(1), x.group(0)), a).replace("{python}", "python3") for a in t["run"]]
+    say(f"$ {' '.join(shown)}" + (f"   (in {m['id']}/{t['cwd']})" if t.get("cwd") and not t["cwd"].startswith(("{", "..")) else ""))
+    if DRY:
+        return
+    if not cwd.is_dir():
+        die(f"The folder {cwd} does not exist.")
+    try:
+        code = subprocess.run(argv, cwd=str(cwd), env={**os.environ, "PYTHONUNBUFFERED": "1", **extra},
+                              timeout=int(t.get("timeout", 3600))).returncode
+    except subprocess.TimeoutExpired:
+        die("Timeout. The command was stopped.")
+    except FileNotFoundError as e:
+        die(f"Cannot run {argv[0]}: {e.strerror}.")
+    if code:
+        raise SystemExit(code)
+
+
+def cmd_run_list(demo: str):
+    m = next((x for x in MANIFESTS if x["id"] == demo), None)
+    if not m:
+        die(f"Unknown demo '{demo}'.")
+    for k, t in commands(m).items():
+        opts = " ".join(f"--{p['key']} {'|'.join(p.get('options', [])) or 'VALUE'}" for p in t.get("params", []))
+        say(f"{k:<20} {t.get('title', '')}" + (f"   [{opts}]" if opts else "") + (f"   needs {t['needs']}" if t.get("needs") else ""))
+
+
 def seam_values(s: dict) -> list[str]:
     """The values of a seam: "values", else the "v" of each of its "opts" (the cards of the admin page)."""
     return s.get("values") or [o["v"] for o in s.get("opts", [])]
@@ -736,6 +946,12 @@ Commands:
   isolate <{parts}> [--name NAME] [--port N]
           Start one part alone. Each HTTP API that it calls is a BlazeMeter virtual service. Default name: iso-<part>.
   list                                    The environments that have a state file.
+  run     <demo> [<command> [--name NAME] [--<param> VALUE]]
+          Run a test, reset or command of a demo manifest, the same way as Demo Control. Without a command:
+          list the commands of the demo.
+  vs      list | status [KEY...] [--json] | start KEY | stop KEY | reset KEY
+          The BlazeMeter virtual services of every demo manifest (BZM_WORKSPACE and api-key.json).
+          reset: back to the baseline records; only a RUNNING virtual service can be reset.
   demos                                   The demos that the manifests describe.
   help
 
@@ -780,6 +996,10 @@ def main(argv: list[str]) -> int:
             cmd_list()
         elif cmd == "isolate":
             cmd_isolate(args)
+        elif cmd == "vs":
+            cmd_vs(args)
+        elif cmd == "run":
+            cmd_run_list(args[0]) if len(args) == 1 else cmd_run(args)
         elif cmd == "demos":
             for m in MANIFESTS:
                 say(f"{m['id']:<12} {'base' if m.get('base') else (m.get('env', {}).get('flag') or '-'):<14} {m['name']} · {m['_dir']}")

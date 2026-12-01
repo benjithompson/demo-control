@@ -102,7 +102,7 @@
     });
     const vsRows = () => (M.virtualServices || []).map((v) => `
       <div class="trow" data-kit-vs="${v.key}"><div><b>${esc(v.name)}</b><span class="desc">${esc(v.for || "")}${v.contract ? ` · contract <span class="mono">${esc(v.contract.split("/").pop())}</span>` : ""}</span><span class="why" hidden></span></div>
-        <div class="t-side"><span class="state" data-kit-vsst></span><button class="btn sm" type="button" data-kit-vsop="deploy">Start</button><button class="btn sm" type="button" data-kit-vsop="stop">Stop</button></div></div>`).join("");
+        <div class="t-side"><span class="state" data-kit-vsst></span><button class="btn sm" type="button" data-kit-vsop="start">Start</button><button class="btn sm" type="button" data-kit-vsop="stop">Stop</button></div></div>`).join("");
     const testRows = () => (M.tests || []).map((t) => row("test", t, t.button || "Run")).join("");
     const resetRows = () => (M.resets || []).map((t) => row("reset", t, t.button || t.title)).join("");
     function row(kind, t, btn) {
@@ -146,7 +146,7 @@
         const d = $("[data-kit-vsst]", r);
         d.className = "state " + (vbusy ? "warn busy" : s === "RUNNING" ? "sv" : "");
         d.textContent = vbusy ? "Working…" : s === "RUNNING" ? "Running" : s === "…" ? "…" : s === "NOT_DEPLOYED" ? "Not deployed" : s.charAt(0) + s.slice(1).toLowerCase();
-        $("[data-kit-vsop=deploy]", r).hidden = s === "RUNNING" || s === "…";
+        $("[data-kit-vsop=start]", r).hidden = s === "RUNNING" || s === "…";
         $("[data-kit-vsop=stop]", r).hidden = s !== "RUNNING";
         $$("[data-kit-vsop]", r).forEach((b) => { b.disabled = !!vbusy; });
       }

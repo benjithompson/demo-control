@@ -48,14 +48,14 @@ Each demo has its own diagram (both views), its own **Show** buttons and its own
 | Arcwell admin page | What it shows | What it runs |
 | --- | --- | --- |
 | **Test environments** (shared) | The panel “Arcwell Health in <environment>”: on or off, containers, portal API health, its virtual services, the demo accounts | `env up --arcwell on`, `env up --arcwell off` |
-| **Virtual services** | One card each: Portal API (real or `arcwell-portal-api`), Upstream dependencies (built-in stand-in or the 4 partner virtual services), clinical-review-service (built-in stand-in or `arcwell-clinical-review`). Then the 6 Arcwell virtual services with Start and Stop. A virtual choice can be applied when its virtual services run; the card has a Start button. | `env up --arcwell on --arcwell-portal-api … --arcwell-partners … --arcwell-clinical-review …`; `vs.deploy`, `vs.stop` |
+| **Virtual services** | One card each: Portal API (real or `arcwell-portal-api`), Upstream dependencies (built-in stand-in or the 4 partner virtual services), clinical-review-service (built-in stand-in or `arcwell-clinical-review`). Then the 6 Arcwell virtual services with Start and Stop. A virtual choice can be applied when its virtual services run; the card has a Start button. | `env up --arcwell on --arcwell-portal-api … --arcwell-partners … --arcwell-clinical-review …`; `env vs start|stop <key>` |
 | **Run tests** | API tests, an EDI claims batch, data packs (6 templates); links to the BlazeMeter test `arcwell-claims-surge` (with its last report) and to the Autonomous Testing suites (781, 782). The page does not start them. | `demos/arcwell/tests/api` (pytest), `tests/tools/edi_batch.py`, `tests/tools/pack.py` |
 
 | Perfectum admin page | What it shows | What it runs |
 | --- | --- | --- |
-| **Test environments** | The panel “Perfectum in <environment>”: on or off, Patient API health, the 10 Demo Patients. Then **Demo Apps on this Mac**: the Web Demo App (server, data source This browser / Local service / Cloud service, tunnel and its address), the Android Demo App (the data source of a fresh install, the APKs, the emulator), **Reset Demo Patients** and the cloud service. | `env up --perfectum on|off`; `npm run demo:start|demo:stop|demo:tunnel|demo:tunnel:stop` in the Web Demo App; `./gradlew :app:installDebug|:app:assembleRelease -PPERFECTUM_DATA_SOURCE=…` in the Android Demo App; upload of the release APK to the Perfecto repository as `perfectum-maichart.apk` (overwrites) |
-| **Virtual services** | The Patient API card (Real or Virtual through the gateway), then `perfectum-patient-api` with Start, Stop and Reseed | `env up --perfectum on --perfectum-api services|virtual`; `vs.deploy`, `vs.stop`; `build.py reset` |
-| **Run tests** | The conformance suite (23 checks) on the environment or on the cloud service; **Reset Demo Patients**; the Perfecto suite of the Web Demo App (manifest `perfecto.suites`, link only) | `pytest conformance` in `demos/perfectum/virtual-services` |
+| **Test environments** | The panel “Perfectum in <environment>”: on or off, Patient API health, the 10 Demo Patients. Then **Demo Apps on this Mac**: the Web Demo App (server, data source This browser / Local service / Cloud service, tunnel and its address), the Android Demo App (the data source of a fresh install, the APKs, the emulator), **Reset Demo Patients** and the cloud service. | `env up --perfectum on|off`; `env run perfectum web-start|web-stop|web-tunnel|web-tunnel-stop|web-source|mobile-install|mobile-build|mobile-upload|reset-patients` (the `commands` of its demo.json; `env run perfectum` lists their options) |
+| **Virtual services** | The Patient API card (Real or Virtual through the gateway), then `perfectum-patient-api` with Start, Stop and Reseed | `env up --perfectum on --perfectum-api services|virtual`; `env vs start|stop patient-api`; `env run perfectum reseed` |
+| **Run tests** | The conformance suite (23 checks) on the environment or on the cloud service; **Reset Demo Patients**; the Perfecto suite of the Web Demo App (manifest `perfecto.suites`, link only) | `env run perfectum conformance-env|conformance-cloud|reset-patients` |
 
 Demo data is reset here, never in a Perfecto scenario: a customer sees the scenarios. **Reset Demo Patients** signs in as each chosen Demo Patient and calls its reset (about 1 s each; the seed date stays), in the environment or in the cloud service. **Reseed** runs `build.py reset`: the seed date of the cloud service moves to today and all 10 Demo Patients reset (30 to 45 s).
 
@@ -75,11 +75,11 @@ drivelink-app-demo repository for a full example.
 | `env` (other fields) | The panel “<demo> in <environment>”: health, address, links, the text of the on and off questions |
 | `accounts` | The demo accounts in that panel |
 | `virtualServices` | The virtual service rows (status, Start, Stop). `urlSecret` names the key in `secrets.properties`; the value never reaches the page. |
-| `tests`, `resets`, `dataTitle` | The rows of Run tests, with the reason a row cannot run now. `{gateway}`, `{env}`, `{python}`, `{testDataKey}`, `{vs:<key>}` and `{param:<key>}` in a command are filled on the server. |
+| `tests`, `resets`, `commands`, `dataTitle` | The commands of the demo: `run` (the argv), `cwd`, `envVars`, `params` (each becomes the option `--<key>`), `needs` (`env` or `vs:<key>`), `timeout`, `lock`, `type`. `tests` and `resets` are also rows of Run tests, with the reason a row cannot run now. `bin/env run <demo> <key>` runs each one; the page runs the same command. The placeholders (`{gateway}`, `{testDataKey}`, `{vs:<key>}`, `{json:api-key.json#id}`, `{local:<KEY>}`, `{param:<key>}`, …, with `?` for an optional value) are filled by `bin/env.py`: see `fill_cmd`. |
 | `blazemeter` | The BlazeMeter project and tests (`project`, `tests: [{id, name, title, desc}]`): links and the last report |
 | `perfecto` | The Perfecto row and its links: `title`, `desc`, `autonomous`, `suites: [{name, id?}]` |
 | `control.scripts` | The diagram (`window.DEMO_MAPS[id]`) and the page module (`window.DEMO_PLUGINS[id]`). The server serves only these files, at `/demos/<id>/<file>`. |
-| `control.server`, `control.prefix`, `control.actions` | The server plug-in for what is special to the demo. Its actions start with the prefix, or are listed in `actions`. A plug-in can use the helpers of the server, for example `MF.demo_on(manifest, env)` and `MF.vs_url(key)`. |
+| `control.server`, `control.actions` | The server plug-in: the state and the catalog that the page module reads, and the actions that `actions` lists. An action of a plug-in runs one `bin/env` command, never its own code. A plug-in can use the helpers of the server, for example `MF.demo_on(manifest, env)` and `MF.vs_url(key)`. |
 
 A demo also needs a compose overlay (named in `env.compose`) and a gateway fragment `gateway.yml` in its folder.
 The overlay mounts the fragment into `/opt/drivelink-gateway/routes.d/<id>.yml`. The on/off flag and the seam
@@ -115,7 +115,7 @@ The card at the top of the nav shows the **environment** first and the **app** i
 | Page | What it shows | What it runs |
 | --- | --- | --- |
 | **Test environments** (`#/admin/environment`) | **Your test environments**: one row each, with its state, the virtual services in use (in the words of the diagram) and whether Perfecto devices and BlazeMeter cloud engines can reach it; select a row to work with it. Then the selected environment: two or three sentences for a QA engineer, its health, its virtual services (with **Change**), the panel of the selected demo, **Access for Perfecto and BlazeMeter cloud** (the public URL), **Reset test data**, and, folded, **What runs on this machine** (the containers, for troubleshooting). With **no-gateway** selected: the setup in which the front ends call the virtual services directly. | `env up`, `env down`, `env reset`; `env expose --apply`, `env expose --stop`; `env isolate no-gateway` |
-| **Virtual services** (`#/admin/virtual-services`; the old `#/admin/routing` opens it) | “In <environment>, your tests talk to…”: one card for each part that a virtual service can replace, in the words of the diagram: Mobile API, Care API, Upstream dependencies (CRM, TSP, DMS), battery-insights-service (not built yet). Each card says what the part is and why a tester switches it to virtual, and offers **Real** (or **Built-in stand-in**) and **Virtual**, marked **Now** or **New**, with the status of the virtual service and a **Start** button. The bar at the bottom applies all changes together. Below: the 11 DriveLink virtual services in BlazeMeter, with Start, Stop and Reset. | `env up --gateway … --care-api … --upstreams … --battery-insights …` (only what changes restarts); `vs.deploy`, `vs.stop`, `vs.reset` |
+| **Virtual services** (`#/admin/virtual-services`; the old `#/admin/routing` opens it) | “In <environment>, your tests talk to…”: one card for each part that a virtual service can replace, in the words of the diagram: Mobile API, Care API, Upstream dependencies (CRM, TSP, DMS), battery-insights-service (not built yet). Each card says what the part is and why a tester switches it to virtual, and offers **Real** (or **Built-in stand-in**) and **Virtual**, marked **Now** or **New**, with the status of the virtual service and a **Start** button. The bar at the bottom applies all changes together. Below: the 11 DriveLink virtual services in BlazeMeter, with Start, Stop and Reset. | `env up --gateway … --care-api … --upstreams … --battery-insights …` (only what changes restarts); `env vs start|stop|reset <key>` |
 | **Run tests** (`#/admin/tests`) | One row for each test, grouped by tool: BlazeMeter, Perfecto, test data, this machine, GitHub Actions. Each row shows why it cannot run now, the result of its last run, and links: the test in BlazeMeter and its last report, both API Monitoring buckets and their tests with the last result, Autonomous Testing and Smart Reporting, the BlazeMeter test with Test Data, and the GitHub workflows. The last results come from `GET /api/reports` (cached for 2 minutes). | API Monitoring, a BlazeMeter load test, a Perfecto AI suite, a data pack, API tests (pytest), the contract checks, the full GitHub pipeline |
 | **One service alone** (`#/admin/parts`) | care-bff, vehicle-service and Care Console 2.0, each alone, with the virtual services that answer for what it calls | `env isolate`, `env down`, the isolated test suites |
 | **Activity** (`#/admin/activity`) | The jobs of this session. The nav shows how many run now. | Select a job to read its log and its report links |
@@ -173,12 +173,22 @@ A row whose setting is missing is disabled. Its tooltip says what is missing.
 | `GET /api/jobs/{id}?since=N` | The job and its log lines from line `N` |
 | `POST /api/jobs/{id}/cancel` | Stop the command of a job |
 
-Actions:
+Actions. Each action runs one CLI command, so everything that the page does, you can also do in a terminal. The
+first line of the job log is that command.
 
-- Core ([control/server.py](control/server.py)): `env.up`, `env.down`, `env.reset`, `env.logs`, `tunnel.open`, `tunnel.close`, `vs.deploy`, `vs.stop`, `vs.reset`.
-- Every demo with a manifest ([control/demo_manifests.py](control/demo_manifests.py)): `demo.enable`, `demo.modes`, `demo.test`, `demo.reset`. Arcwell Health has no plug-in: it uses these, with the tests `api` and `edi` and the reset `pack`.
-- DriveLink plug-in (`control.actions` of its demo.json): `env.modes`, `env.pack`, `part.up`, `part.down`, `test.api`, `test.part`, `test.conformance`, `bzm.run`, `apimon.run`, `pat.run`, `pipeline.run`.
-- Perfectum plug-in (prefix `pf.`): `pf.reset.patients`, `pf.web.start`, `pf.web.stop`, `pf.web.tunnel`, `pf.web.tunnel-stop`, `pf.web.source`, `pf.mobile.install`, `pf.mobile.build`, `pf.mobile.upload`.
+| Action | CLI command |
+| --- | --- |
+| `env.up`, `env.down`, `env.reset`, `env.logs` | `bin/env up|down|reset|logs --name N …` |
+| `tunnel.open`, `tunnel.close` | `bin/env expose --name N --apply`, `bin/env expose --name N --stop` |
+| `vs.start`, `vs.stop`, `vs.reset` | `bin/env vs start|stop|reset <key>` (`bin/env vs list`, `bin/env vs status`) |
+| `demo.enable`, `demo.modes` | `bin/env up --name N <flag> on|off <seam flag> <value> …` |
+| `demo.test`, `demo.reset`, `demo.run` | `bin/env run <demo> <key> [--name N] [--<param> <value>]` |
+| DriveLink: `env.modes`, `env.pack`, `part.up`, `part.down` | `bin/env up …`, `bin/env pack <template>`, `bin/env isolate <part>`, `bin/env down --name iso-<part>` |
+| DriveLink: `test.api`, `test.part`, `test.conformance`, `bzm.run`, `apimon.run`, `pat.run` | `bin/env run drivelink api|part-<part>|conformance-<which>|bzm --test <id>|apimon|pat --suite <id>` |
+| DriveLink: `pipeline.run`, and `pat.run` without a PAT token | `gh workflow run continuous-testing.yml`, `gh workflow run run-tests.yml -f target=perfecto -f suite=…` (the page then follows the run) |
+
+Arcwell Health and Perfectum have no actions of their own: the page runs their tests, resets and commands with
+`demo.test`, `demo.reset` and `demo.run`.
 
 ## Measured
 
@@ -197,7 +207,7 @@ On 2026-11-23, with `drivelink` (port 18080) and `drivelink-vs` (port 18081) run
 
 On 2026-11-23, `iso-no-gateway` (port 18093): Care Console 2.0 signed in, searched, opened the Customer 360, sent Unlock and signed out in a browser. Every Care API call went from the browser to `drivelink-care-api` with a bearer token and no cookie. `/care/api/info` on port 18093 answers `404`: no DriveLink server forwards an API call.
 
-On 2026-11-30, Perfectum, with `drivelink` running and Perfectum on: `/api/state` shows the Patient API healthy, the Web Demo App running on the cloud service, the Android Demo App with its APKs and one emulator; no virtual service endpoint in `/api/state`. Action `pf.reset.patients` for `shart`: passed in `drivelink` and in the cloud service, under 1 s each.
+On 2026-11-30, Perfectum, with `drivelink` running and Perfectum on: `/api/state` shows the Patient API healthy, the Web Demo App running on the cloud service, the Android Demo App with its APKs and one emulator; no virtual service endpoint in `/api/state`. The reset of Demo Patient `shart` (now `env run perfectum reset-patients`): passed in `drivelink` and in the cloud service, under 1 s each.
 
 Not run from the page yet: the other Perfectum actions (on/off, Real/Virtual, Reseed, the conformance suites, the Web Demo App and Android Demo App actions, the upload to Perfecto).
 

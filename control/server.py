@@ -46,7 +46,6 @@ SECRETS_DIR = Path(".")                 # the folder of the key files (init_demo
 # BlazeMeter: the account and workspace of the demos, and the default project of a demo that names none.
 # They come from control.local.properties (BZM_ACCOUNT, BZM_WORKSPACE, BZM_PROJECT) in init_demos.
 ACCOUNT = WORKSPACE = PROJECT = ""
-SV_API = "https://mock.blazemeter.com/api/v1"
 APIMON_API = "https://api.runscope.com"
 BZM_REPORT = "https://a.blazemeter.com/app/#/masters"
 
@@ -61,6 +60,8 @@ SAFE_STATE_KEYS = {"ENV_NAME", "GATEWAY_PORT", "GATEWAY_PUBLIC_URL", "DEBUG", "S
 # Every demo describes itself in a manifest, demo.json (see demo_manifests.py). DriveLink is the base demo.
 
 import demo_manifests as MF  # noqa: E402  (the demos with a manifest; see init_demos())
+sys.path.insert(0, str(ROOT / "bin"))
+import bzm_sv  # noqa: E402  (the BlazeMeter SV client of "env vs")
 
 # --- secrets: read on the server, never sent ------------------------------------------------------
 
@@ -86,12 +87,7 @@ def read_text(name: str) -> str:
 
 
 def bzm_key() -> tuple[str, str] | None:
-    path = Path(os.environ.get("BLAZEMETER_API_KEY") or SECRETS_DIR / "api-key.json")
-    try:
-        k = json.loads(path.read_text())
-        return k["id"], k["secret"]
-    except (OSError, ValueError, KeyError):
-        return None
+    return bzm_sv.load_key(SECRETS_DIR)
 
 
 def pat_authorization() -> str:
@@ -263,95 +259,6 @@ def bzm_project_url(project="") -> str:
     return f"https://a.blazemeter.com/app/#/accounts/{ACCOUNT}/workspaces/{WORKSPACE}/projects/{project}"
 
 
-def sv_call(method: str, path: str, timeout: int = 60):
-    k = bzm_key()
-    if not k:
-        raise RuntimeError("No BlazeMeter API key. Put api-key.json in SECRETS_DIR.")
-    if not WORKSPACE and not path.startswith("http"):
-        raise RuntimeError("No BlazeMeter workspace. Set BZM_WORKSPACE in control.local.properties.")
-    url = path if path.startswith("http") else f"{SV_API}/workspaces/{WORKSPACE}{path}"
-    auth = "Basic " + base64.b64encode(f"{k[0]}:{k[1]}".encode()).decode()
-    for attempt in range(4):
-        req = urllib.request.Request(url, method=method, headers={"Authorization": auth, "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read() or b"null")
-        except urllib.error.HTTPError as e:
-            if (e.code == 429 or e.code >= 500) and attempt < 3:
-                time.sleep(2 ** attempt)
-                continue
-            raise RuntimeError(f"{method} {path.replace(SV_API, '')} → HTTP {e.code}") from None
-        except urllib.error.URLError as e:
-            if attempt < 3:
-                time.sleep(2 ** attempt)
-                continue
-            raise RuntimeError(f"{method} {path} → {e.reason}") from None
-
-
-def vs_read(vs_id: int) -> dict:
-    return sv_call("GET", f"/service-mocks/{vs_id}")["result"]
-
-
-def vs_wait_tracking(job: Job, tracking: dict, timeout_s: int = 600):
-    tid = tracking["trackingId"]
-    end = time.monotonic() + timeout_s
-    while time.monotonic() < end and not job.cancelled:
-        t = sv_call("GET", f"{SV_API}/trackings/{tid}")["result"]
-        if t["status"] in ("FINISHED", "FAILED"):
-            if t["status"] == "FAILED" or t.get("errors"):
-                raise RuntimeError(f"BlazeMeter tracking {t['status']}")
-            return
-        job.log(f"  {time.strftime('%H:%M:%S')}  {t['status'].lower()}")
-        time.sleep(5)
-    raise RuntimeError("The BlazeMeter task did not finish in time.")
-
-
-def vs_wait_status(job: Job, vs_id: int, wanted: str, timeout_s: int = 600) -> dict:
-    end = time.monotonic() + timeout_s
-    while time.monotonic() < end and not job.cancelled:
-        vs = vs_read(vs_id)
-        if vs["status"] == wanted:
-            return vs
-        if vs["status"] == "FAILED":
-            raise RuntimeError("The virtual service FAILED.")
-        job.log(f"  {time.strftime('%H:%M:%S')}  {vs['status']}")
-        time.sleep(5)
-    raise RuntimeError(f"The virtual service is not {wanted} in time.")
-
-
-def vs_job(op: str, key: str):
-    _, name, vs_id, *_ = VS_BY_KEY[key]
-
-    def fn(job: Job) -> bool:
-        vs = vs_read(vs_id)
-        job.log(f"{name} ({vs_id}) is {vs['status']}.")
-        start = time.monotonic()
-        if op == "deploy":
-            if vs["status"] == "RUNNING":
-                job.log("Already RUNNING.")
-                return True
-            vs_wait_tracking(job, sv_call("GET", f"/service-mocks/{vs_id}/deploy")["result"])
-            vs_wait_status(job, vs_id, "RUNNING")
-        elif op == "stop":
-            if vs["status"] in ("STOPPED", "NOT_DEPLOYED"):
-                job.log("Already stopped.")
-                return True
-            vs_wait_tracking(job, sv_call("GET", f"/service-mocks/{vs_id}/stop")["result"])
-            job.log("Stopped. Its state stays until the next reset.")
-            return True
-        elif op == "reset":
-            if vs["status"] != "RUNNING":
-                job.log("Deploy it first: only a RUNNING virtual service can be reset.")
-                return False
-            vs_wait_tracking(job, sv_call("GET", f"/service-mocks/{vs_id}/configure?keepBlazeData=false")["result"])
-            vs_wait_status(job, vs_id, "RUNNING")
-            job.log("Back to the baseline records.")
-        job.log(f"{name}: RUNNING ({time.monotonic() - start:.0f} s).")
-        return True
-
-    return fn
-
-
 VS_CACHE: dict = {"at": 0, "data": {}, "error": "", "busy": False}
 VS_LOCK = threading.Lock()
 
@@ -363,17 +270,20 @@ def vs_status(force: bool = False) -> dict:
             return VS_CACHE
         VS_CACHE["busy"] = True
 
+    try:
+        sv = bzm_sv.SV(bzm_key(), WORKSPACE)
+    except bzm_sv.SVError as e:
+        sv = None
+        VS_CACHE.update(error=str(e))
+
     def one(v):
         try:
-            r = vs_read(v[2])
-            return v[0], {"status": r.get("status", "UNKNOWN"), "transactions": len(r.get("mockServiceTransactions") or [])}
+            return v[0], sv.status(v[2])
         except Exception as e:
             return v[0], {"status": "UNKNOWN", "error": str(e)}
 
     try:
-        if not bzm_key():
-            VS_CACHE.update(error="No BlazeMeter API key (api-key.json).")
-        else:
+        if sv:
             with ThreadPoolExecutor(12) as ex:
                 VS_CACHE["data"] = dict(ex.map(one, MF.virtual_services()))
             VS_CACHE["error"] = ""
@@ -643,14 +553,13 @@ def action(name: str, p: dict) -> Job:
         n = need_env(p)
         return start_job(name, f"Close the public URL of {n}", {"type": "tunnel", "env": n}, f"env:{n}",
                          lambda j: run_cmd(j, [ENV_CMD, "expose", "--name", n, "--stop"], timeout=120))
-    if name in ("vs.deploy", "vs.stop", "vs.reset"):
+    if name in ("vs.start", "vs.stop", "vs.reset"):  # env vs <op> <key>
         key = str(p.get("vs", ""))
         if key not in VS_BY_KEY:
             raise BadRequest("Unknown virtual service.")
         op = name.split(".")[1]
-        verb = {"deploy": "Start", "stop": "Stop", "reset": "Reset"}[op]
-        return start_job(name, f"{verb} {VS_BY_KEY[key][1]}", {"type": "vs", "node": VS_BY_KEY[key][3], "op": op},
-                         f"vs:{key}", vs_job(op, key))
+        return start_job(name, f"{op.capitalize()} {VS_BY_KEY[key][1]}", {"type": "vs", "node": VS_BY_KEY[key][3], "op": op},
+                         f"vs:{key}", lambda j: run_cmd(j, [ENV_CMD, "vs", op, key], timeout=900))
     if MF.owns(name):
         return MF.action(name, p)
     raise BadRequest("Unknown action.")
