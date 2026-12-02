@@ -1,6 +1,7 @@
 /* Demo Control: the generic admin panels of a demo with a manifest (demo.json, see control/demo_manifests.py).
    A demo module calls window.DemoKit(ctx, manifest) and gets the panels that every demo has, drawn from the manifest:
-   - envPanel: on or off in the selected environment, the health of its API, its seams, its demo accounts,
+   - envPanel: the stack in the selected environment of the demo: the health of its API, its seams, its demo accounts
+     (Demo Control draws the environment controls above it: create, start, stop),
    - switches: one card for each seam (Real or Virtual), applied with the action demo.modes,
    - vsRows: its virtual services with Start and Stop,
    - testRows / resetRows: its tests and resets (actions demo.test, demo.reset), with the reason a row cannot run,
@@ -23,9 +24,10 @@
 
     /** Is the demo ready in the selected environment? "" when yes, else the reason. */
     function envWhy() {
-      const e = ctx.env(), d = st(e);
-      if (!e || !e.running) return "Start the environment first.";
-      if (!d.on) return `Turn the ${M.name} stack on first, on its Overview page.`;
+      const e = ctx.env();
+      if (!e) return `Create an environment of ${M.name} first, on its Overview page.`;
+      if (!e.running) return "Start the environment first.";
+      const d = st(e);
       if (E.health && d.health !== 200) return `Wait until the ${M.short || M.name} API is healthy.`;
       return "";
     }
@@ -39,17 +41,16 @@
     /* ---------- generic state for the shell ---------- */
     function status() {
       const e = ctx.env();
-      if (!e) return { cls: "", text: "No state file yet", short: "not set up" };
+      if (!e) return { cls: "", text: "No environment yet", short: "none" };
       const busy = busyEnv();
       if (busy) return { cls: "warn", text: busy.label + "…", short: "changing" };
       if (!e.running) return { cls: "", text: "Stopped", short: "stopped" };
       const d = st(e);
-      if (!d.on) return { cls: "", text: `Running · ${M.short || M.name} is off`, short: `${M.short || M.name} off` };
       const good = !E.health || d.health === 200;
       return { cls: good ? "ok" : "warn", text: `${M.short || M.name} ${good ? "running" : "starting"}`, short: good ? "running" : "starting" };
     }
-    const hint = () => { const e = ctx.env(); return !e ? "" : st(e).on ? `The ${M.name} stack runs in ${e.name}, on the shared platform: the gateway and the data stores.` : `The ${M.name} stack is off in ${e.name}. Turn it on on its Overview page.`; };
-    const virtualInUse = (e) => (st(e).on ? SEAMS.filter((s) => (st(e).seams?.[s.k] || s.default) === "virtual").map((s) => s.title) : null);
+    const hint = () => { const e = ctx.env(); return !e ? "" : `The ${M.name} stack runs in ${e.name}, with its own gateway and data stores.`; };
+    const virtualInUse = (e) => (e ? SEAMS.filter((s) => (st(e).seams?.[s.k] || s.default) === "virtual").map((s) => s.title) : null);
 
     /* ---------- the stack panel at the top of the Overview page of the demo ---------- */
     function envPanel(slot) {
@@ -58,39 +59,34 @@
       const a = M.accounts;
       slot.innerHTML = `
         <div class="panel-head">
-          <div><div class="title-row"><h2>Stack in <span class="mono">${esc(n)}</span></h2><span class="state" id="${id}-badge"></span></div>
+          <div><div class="title-row"><h2>${esc(M.short || M.name)} stack</h2><span class="state" id="${id}-badge"></span></div>
           <p class="sub">${esc(E.about || "")}</p></div>
-          <div class="row"><button class="btn primary" id="${id}-on" type="button">Turn on</button><button class="btn" id="${id}-off" type="button">Turn off</button></div>
         </div>
         <dl class="facts" id="${id}-facts"></dl>
         <div class="links" id="${id}-links"></div>
         <p class="note" id="${id}-note"></p>
         ${a ? `<details class="accounts"><summary>${esc(a.title || "Demo accounts")}</summary>${a.note ? `<p class="sub">${esc(a.note)}</p>` : ""}
           <div class="tbl-wrap"><table class="tbl"><tbody>${(a.rows || []).map(([l, v]) => `<tr><td>${esc(l)}</td><td class="name">${esc(v)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}`;
-      $(`#${id}-on`).onclick = () => act("demo.enable", { demo: id, env: n, on: true }, { confirm: [`Add ${M.name} to ${n}?`, E.onConfirm || "", "Turn on"] });
-      $(`#${id}-off`).onclick = () => act("demo.enable", { demo: id, env: n, on: false }, { confirm: [`Remove ${M.name} from ${n}?`, E.offConfirm || "", "Turn off"] });
     }
     function updateEnvPanel() {
       if (!$(`#${id}-badge`)) return;
-      const e = ctx.env(), d = st(e), on = !!d.on, up = !!e && e.running > 0, busy = busyEnv(), ok = !E.health || d.health === 200;
+      const e = ctx.env(), d = st(e), up = !!e && e.running > 0, on = up, busy = busyEnv(), ok = !E.health || d.health === 200;
       $(`#${id}-badge`).className = "state " + (busy ? "warn busy" : on && ok ? "ok" : on ? "warn" : "");
-      $(`#${id}-badge`).textContent = busy ? "Changing…" : !e ? "No environment" : !on ? "Off" : ok ? "On" : "Starting";
+      $(`#${id}-badge`).textContent = busy ? "Changing…" : !e ? "No environment" : !up ? "Stopped" : ok ? "Running" : "Starting";
       const now = seamNow();
-      $(`#${id}-facts`).innerHTML = e && on ? (E.health ? fact("API", d.health === 200 ? "Healthy" : "Not answering", d.health === 200 ? "ok" : "bad") : "")
+      $(`#${id}-facts`).innerHTML = e ? (E.health && up ? fact("API", d.health === 200 ? "Healthy" : "Not answering", d.health === 200 ? "ok" : "bad") : "")
         + SEAMS.map((s) => fact(s.title, esc(seamName(s.k, now[s.k])), now[s.k] === "virtual" ? "sv" : "")).join("")
         + (E.apiBase ? fact("Address", `localhost:${e.port}${esc(E.apiBase)}`) : "") : "";
-      $(`#${id}-on`).hidden = on; $(`#${id}-off`).hidden = !on;
-      $(`#${id}-on`).disabled = $(`#${id}-off`).disabled = !!busy || !e || !up;
       const links = on && up ? (E.links || []).map((l) => `<a class="ext" href="http://localhost:${e.port}${esc(l.path)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join("")
         + (E.health ? `<a class="ext" href="http://localhost:${e.port}${esc(E.health)}" target="_blank" rel="noopener">API health</a>` : "") : "";
       if ($(`#${id}-links`).innerHTML !== links) $(`#${id}-links`).innerHTML = links;
-      $(`#${id}-note`).textContent = busy ? `${busy.label} · ${busy.last || "starting…"}` : !e ? "" : !up ? "Start the environment first." : on ? "" : `Off in this environment.`;
+      $(`#${id}-note`).textContent = busy ? `${busy.label} · ${busy.last || "starting…"}` : "";
     }
 
     /* ---------- seams and virtual services ---------- */
     const SW = ctx.switches({
       id: `${id}-switches`, seams: SEAMS, now: seamNow, busy: busyEnv,
-      enabled: () => (!ctx.env() ? "This environment is not set up yet." : !st(ctx.env()).on ? `The ${M.name} stack is off in this environment. Turn it on on its Overview page.` : ""),
+      enabled: () => (!ctx.env() ? `Create an environment of ${M.name} first, on its Overview page.` : ""),
       apply: (d, lines) => act("demo.modes", { demo: id, env: ctx.envName(), seams: { ...seamNow(), ...d } },
         { confirm: [`Apply ${lines.length === 1 ? "this change" : "these changes"} to ${ctx.envName()}?`, `${lines.join(" ")} Only the parts that change restart.`, "Apply"] }),
     });

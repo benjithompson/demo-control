@@ -65,7 +65,7 @@
 <!-- ===================== Admin console: every control ===================== -->
 <!-- Two levels, like an organization and its projects. The workspace pages (Demos, Environments, Tools and keys,
      Activity) cover every demo. The demo pages (Overview, Apps, Services, Tests, Isolated services, Activity) cover one
-     demo: the demo switcher chooses it. The environment picker at the top chooses the environment that every page shows. -->
+     demo: the demo switcher chooses it. The environment picker at the top chooses one environment of that demo. -->
 <div class="admin" id="admin">
   <aside class="sidebar" aria-label="Admin console">
     <a class="brand" href="#/" aria-label="Back to the diagram">
@@ -133,7 +133,7 @@
         <div class="page-body" id="b-demos"></div>
       </section>
       <section class="page" data-scope="global" data-page="environment" id="p-environment" aria-labelledby="h-environment" hidden>
-        <header class="page-head"><h1 id="h-environment">Environments</h1><p>An environment is a running copy of the demos on this machine, like dev or staging. Each demo has its own stack in it; the stacks share the gateway and the data stores. This page has what the whole environment shares. The settings of one demo are on the pages of that demo.</p></header>
+        <header class="page-head"><h1 id="h-environment">Environments</h1><p>An environment is a running copy of one demo on this machine, like dev or staging: its gateway, its services and its data stores. The demos are independent, so each environment belongs to one demo. This page starts, stops and opens the environments. The settings of a stack are on the pages of its demo.</p></header>
         <div class="page-body" id="b-environment"></div>
       </section>
       <section class="page" data-scope="global" data-page="setup" id="p-setup" aria-labelledby="h-setup" hidden>

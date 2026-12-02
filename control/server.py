@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Demo Control: one local web page that runs and presents the demos: DriveLink (connected cars) and the
-demos that describe themselves in a manifest, demo.json (Arcwell Health in demos/arcwell, Perfectum in
-demos/perfectum; see demo_manifests.py). They run on the platform of a DriveLink environment.
+"""Demo Control: one local web page that runs and presents the demos. Each demo describes itself in a manifest,
+demo.json, in its own repository (see demo_manifests.py). The demos are independent: each environment belongs to one
+demo and runs only its stack.
 
 Owner: Platform Engineering.
 
@@ -39,8 +39,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent                      # the demo-control repository: control.local.properties is here
 STATIC = HERE / "static"
 ENV_CMD = str(ROOT / "bin" / "env")
-STATE_DIR = Path(".")                   # the state folder of the base demo (init_demos)
-SECRETS_DIR = Path(".")                 # the folder of the key files (init_demos): SECRETS_DIR, else the home of the base demo
+SECRETS_DIR = Path(".")                 # the folder of the key files (init_demos): SECRETS_DIR, else the home of the first demo that names one
 
 # BlazeMeter: the account and workspace of the demos, and the default project of a demo that names none.
 # They come from control.local.properties (BZM_ACCOUNT, BZM_WORKSPACE, BZM_PROJECT) in init_demos.
@@ -48,7 +47,7 @@ ACCOUNT = WORKSPACE = PROJECT = ""
 APIMON_API = "https://api.runscope.com"
 BZM_REPORT = "https://a.blazemeter.com/app/#/masters"
 
-# --- the platform: what every environment has, whatever demos run in it ------------------------------
+# --- the containers that a demo stack can have besides its own services ------------------------------
 INFRA = ["gateway", "postgres", "mongo", "redis", "kafka"]
 SERVICES = list(INFRA)  # + the services of the demo manifests (init_demos)
 VS_BY_KEY: dict = {}    # the virtual services of the demo manifests (init_demos)
@@ -56,7 +55,7 @@ PARTS: dict = {}        # the parts that run alone (iso-<part>), from the demo p
 SAFE_STATE_KEYS = {"ENV_NAME", "GATEWAY_PORT", "GATEWAY_PUBLIC_URL", "DEBUG", "SECRETS"}  # + the state keys of the demo manifests
 
 # --- demos -----------------------------------------------------------------------------------------
-# Every demo describes itself in a manifest, demo.json (see demo_manifests.py). DriveLink is the base demo.
+# Every demo describes itself in a manifest, demo.json (see demo_manifests.py).
 
 sys.path.insert(0, str(ROOT / "bin"))
 import bzm_sv  # noqa: E402  (the BlazeMeter SV client of "env vs")
@@ -104,7 +103,9 @@ def pat_authorization() -> str:
 
 def secret_values() -> list[str]:
     vals = set(read_props(SECRETS_DIR / "secrets.properties").values())
-    for f in STATE_DIR.glob("*.env"):
+    for m in MF.MANIFESTS.values():
+        vals.update(read_props(MF.secrets_file(m)).values())
+    for _, f in MF.env_files():
         for k, v in read_props(f).items():
             if k not in SAFE_STATE_KEYS and re.search(r"(SECRET|KEY|TOKEN|PASSWORD|_URL)$", k):
                 vals.add(v)
@@ -359,18 +360,18 @@ def state() -> dict:
         return STATE_CACHE["data"]
     rows = docker_ps()
     envs = []
-    for f in sorted(STATE_DIR.glob("*.env")):
+    for dm, f in MF.env_files():
         p = read_props(f)
         name = f.stem
         part = next((k for k in PARTS if name == f"iso-{k}"), None)
         cont = {r["service"]: {"health": health_of(r), "status": r["status"]} for r in rows if r["project"] == name}
-        tunnel_pid = STATE_DIR / f"{name}.tunnel.pid"
-        url_file = STATE_DIR / f"{name}.public-url"
+        tunnel_pid = f.parent / f"{name}.tunnel.pid"
+        url_file = f.parent / f"{name}.public-url"
         envs.append({
-            "name": name, "kind": "isolated" if part else "full", "part": part,
+            "name": name, "demo": dm["id"], "kind": "isolated" if part else "full", "part": part,
             "port": int(p.get("GATEWAY_PORT") or (PARTS.get(part) if part else 0) or 0),
-            "secrets": p.get("SECRETS", "dev"), **MF.env_fields(p),
-            "demos": MF.env_state(p),
+            "secrets": p.get("SECRETS", "dev"), **MF.env_fields(dm, p),
+            "demos": MF.env_state(dm, p),
             "containers": cont,
             # One-shot containers (arcwell-db-init) exit when they are done: they do not count.
             "running": sum(1 for k, c in cont.items() if c["health"] in ("healthy", "running") and not k.endswith("-init")),
@@ -381,13 +382,14 @@ def state() -> dict:
 
     def probe(e):
         MF.env_probe(e)
+        health = MF.health_of(MF.MANIFESTS[e["demo"]])
         if e["running"] and e["port"]:
-            path = MF.base_health() if e["kind"] == "full" else ("/care/next/" if e["part"] in ("care-console", "no-gateway") else "/")
+            path = health if e["kind"] == "full" else ("/care/next/" if e["part"] in ("care-console", "no-gateway") else "/")
             e["health"] = http_code(f"http://127.0.0.1:{e['port']}{path}")
         else:
             e["health"] = 0
         if e["tunnel"]["url"]:
-            e["tunnel"]["health"] = http_code(e["tunnel"]["url"] + MF.base_health(), 4)
+            e["tunnel"]["health"] = http_code(e["tunnel"]["url"] + health, 4)
         return e
 
     with ThreadPoolExecutor(8) as ex:
@@ -464,10 +466,12 @@ def reports(force: bool = False) -> dict:
 
 
 def catalog() -> dict:
-    """The demos (in the order of their manifests) and their catalogs. The base demo adds its keys at the top level."""
+    """The demos (in the order of their manifests) and their catalogs. The plug-in of one demo can add keys at the top
+    level (catalog_top); topDemo names that demo."""
     manifests = MF.catalog()
     return {
         **MF.catalog_top(),
+        "topDemo": MF.top_demo(),
         "services": SERVICES,
         "demos": [{"id": m["id"], "name": m["name"], "tagline": m["tagline"]} for m in manifests],
         "manifests": manifests,
@@ -478,7 +482,7 @@ def catalog() -> dict:
 
 
 def env_names() -> list[str]:
-    return [f.stem for f in STATE_DIR.glob("*.env")]
+    return [f.stem for _, f in MF.env_files()]
 
 
 def need_env(p: dict) -> str:
@@ -490,7 +494,8 @@ def need_env(p: dict) -> str:
 
 
 def env_port(name: str) -> int:
-    return int(read_props(STATE_DIR / f"{name}.env").get("GATEWAY_PORT") or 0)
+    x = MF.env_file(name)
+    return int(read_props(x[1]).get("GATEWAY_PORT") or 0) if x else 0
 
 
 def action(name: str, p: dict) -> Job:
@@ -498,32 +503,32 @@ def action(name: str, p: dict) -> Job:
     uv = ["uv", "run", "--quiet"]
     if name == "env.up":
         n = need_env(p)
-        return start_job(name, f"Start {n}", {"type": "env", "env": n}, f"env:{n}",
+        return start_job(name, f"Start {n}", {"type": "env", "env": n, "demo": MF.env_demo(n)}, f"env:{n}",
                          lambda j: run_cmd(j, [ENV_CMD, "up", "--name", n], timeout=1500))
     if name == "env.down":
         n = need_env(p)
-        return start_job(name, f"Stop {n}", {"type": "env", "env": n}, f"env:{n}",
+        return start_job(name, f"Stop {n}", {"type": "env", "env": n, "demo": MF.env_demo(n)}, f"env:{n}",
                          lambda j: run_cmd(j, [ENV_CMD, "down", "--name", n]))
     if name == "env.reset":
         n = need_env(p)
-        return start_job(name, f"Reset the data of {n}", {"type": "env", "env": n}, f"env:{n}",
+        return start_job(name, f"Reset the data of {n}", {"type": "env", "env": n, "demo": MF.env_demo(n)}, f"env:{n}",
                          lambda j: run_cmd(j, [ENV_CMD, "reset", "--name", n], timeout=1800))
     if name == "env.logs":
         n, s = need_env(p), str(p.get("service", ""))
         if s not in SERVICES:
             raise BadRequest("Unknown service.")
-        return start_job(name, f"Logs of {s} in {n}", {"type": "logs", "env": n, "node": s}, f"logs:{n}:{s}",
+        return start_job(name, f"Logs of {s} in {n}", {"type": "logs", "env": n, "node": s, "demo": MF.env_demo(n)}, f"logs:{n}:{s}",
                          lambda j: run_cmd(j, [ENV_CMD, "logs", "--name", n, "--no-follow", "--tail", "150", s], timeout=60))
     if name == "env.expose":  # env expose --apply, or env expose --stop
         n, stop = need_env(p), bool(p.get("stop"))
-        return start_job(name, f"{'Close' if stop else 'Open'} the public URL of {n}", {"type": "tunnel", "env": n}, f"env:{n}",
+        return start_job(name, f"{'Close' if stop else 'Open'} the public URL of {n}", {"type": "tunnel", "env": n, "demo": MF.env_demo(n)}, f"env:{n}",
                          lambda j: run_cmd(j, [ENV_CMD, "expose", "--name", n, "--stop" if stop else "--apply"], timeout=120 if stop else 300))
     if name in ("vs.start", "vs.stop", "vs.reset"):  # env vs <op> <key>
         key = str(p.get("vs", ""))
         if key not in VS_BY_KEY:
             raise BadRequest("Unknown virtual service.")
         op = name.split(".")[1]
-        return start_job(name, f"{op.capitalize()} {VS_BY_KEY[key][1]}", {"type": "vs", "node": VS_BY_KEY[key][3], "op": op},
+        return start_job(name, f"{op.capitalize()} {VS_BY_KEY[key][1]}", {"type": "vs", "node": VS_BY_KEY[key][3], "op": op, "demo": MF.vs_demo(key)},
                          f"vs:{key}", lambda j: run_cmd(j, [ENV_CMD, "vs", op, key], timeout=900))
     if MF.owns(name):
         return MF.action(name, p)
@@ -629,16 +634,17 @@ class Handler(BaseHTTPRequestHandler):
 
 def init_demos() -> None:
     """Read the demo manifests and add their services, virtual services, parts and state keys."""
-    global STATE_DIR, SECRETS_DIR, ACCOUNT, WORKSPACE, PROJECT
+    global SECRETS_DIR, ACCOUNT, WORKSPACE, PROJECT
     local = read_props(ROOT / "control.local.properties")
     ACCOUNT, WORKSPACE, PROJECT = (os.environ.get(k) or local.get(k, "") for k in ("BZM_ACCOUNT", "BZM_WORKSPACE", "BZM_PROJECT"))
-    MF.bind(sys.modules[__name__])
-    b = MF.base()
-    if not b or not b.get("environment"):
-        sys.exit("No base demo: one demo.json must have \"base\": true and an \"environment\" section. Set DEMO_DIRS in control.local.properties.")
-    STATE_DIR = (b["_dir"] / b["environment"]["stateDir"]).resolve()
     sd = os.environ.get("SECRETS_DIR") or local.get("SECRETS_DIR", "")
-    SECRETS_DIR = Path(sd).expanduser() if sd else (b["_dir"] / b.get("home", ".")).resolve()
+    if sd:
+        SECRETS_DIR = Path(sd).expanduser()
+    MF.bind(sys.modules[__name__])
+    if not MF.MANIFESTS:
+        sys.exit("No demo manifest: set DEMO_DIRS in control.local.properties.")
+    if not sd:
+        SECRETS_DIR = next(((m["_dir"] / m["home"]).resolve() for m in MF.MANIFESTS.values() if m.get("home")), ROOT)
     SCRUB.vals = secret_values()
     SERVICES[:] = INFRA + [s for s in MF.services() if s not in INFRA]
     VS_BY_KEY.update({v[0]: v for v in MF.virtual_services()})
