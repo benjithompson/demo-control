@@ -20,12 +20,12 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg><span>Menu</span>
       </button>
       <div class="menu-pop" id="menu-pop" role="menu" hidden>
-        <div class="menu-sec"><span class="eyebrow" id="menu-app-label">App to demo</span>
+        <div class="menu-sec"><span class="eyebrow" id="menu-app-label">Demo</span>
           <div class="seg seg-sm app-seg" role="group" aria-labelledby="menu-app-label">
           </div>
         </div>
         <div class="menu-sep" role="separator"></div>
-        <a href="#/admin" role="menuitem" class="menu-main"><b>Admin console</b><small>Environments, routing, tests and virtual services of this demo</small></a>
+        <a href="#/admin" role="menuitem" class="menu-main"><b>Admin console</b><small>Environments, demo stacks, virtual services and tests</small></a>
         <div class="menu-sep" role="separator"></div>
         <div id="menu-links"></div>
       </div>
@@ -70,29 +70,34 @@
     </a>
     <a class="back" href="#/"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>Back to the diagram</a>
 
-    <!-- What the pages show: one environment (a copy of the platform on this machine), and one app inside it. -->
-    <div class="ctxbox">
+    <!-- Two scopes. "All demos": the environment and what every demo stack in it shares.
+         The demo box: the pages of one demo (its stack, its tests) in that environment. -->
+    <div class="navgroup">
+      <span class="eyebrow navgroup-label">All demos</span>
       <a class="ctx-env" href="#/admin/environment" title="See and change the environments">
         <span class="eyebrow">Environment</span>
         <span class="ctx-name" id="ctx-env-name"></span>
         <span class="env-state" id="env-state"></span>
         <span class="ctx-change">Change</span>
       </a>
-      <div class="ctx-app">
-        <span class="eyebrow" id="ctx-app-label">App in this environment</span>
-        <div class="seg seg-sm app-seg" role="group" aria-labelledby="ctx-app-label">
-        </div>
-        <p class="hint" id="ctx-hint"></p>
-      </div>
+      <nav class="sidenav" aria-label="Pages for all demos">
+        <a href="#/admin/environment" data-page="environment"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Environments</a>
+        <a href="#/admin/setup" data-page="setup"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"/><path d="m7.6 8.4 5.9-5.9M11.5 4.5l1.5 1.5M10 6l1.2 1.2"/></svg>Tools and keys<span class="badge warn" id="nav-setup" hidden></span></a>
+        <a href="#/admin/activity" data-page="activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-run" hidden></span></a>
+      </nav>
     </div>
 
-    <nav class="sidenav" aria-label="Admin pages">
-      <a href="#/admin/environment" data-page="environment"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Test environments</a>
-      <a href="#/admin/virtual-services" data-page="virtual-services"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="5" width="9" height="9" rx="1.5"/><path d="M5 2h7.5A1.5 1.5 0 0 1 14 3.5V11"/></svg>Virtual services</a>
-      <a href="#/admin/tests" data-page="tests"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.5 8z"/></svg>Run tests</a>
-      <a href="#/admin/parts" data-page="parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>One service alone</a>
-      <a href="#/admin/activity" data-page="activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-run" hidden></span></a>
-    </nav>
+    <div class="navgroup appbox">
+      <span class="eyebrow navgroup-label" id="ctx-app-label">Demo</span>
+      <div class="seg seg-sm app-seg" role="group" aria-labelledby="ctx-app-label">
+      </div>
+      <p class="hint" id="ctx-hint"></p>
+      <nav class="sidenav" aria-label="Pages for this demo">
+        <a href="#/admin/stack" data-page="stack"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 14 5 8 8.2 2 5z"/><path d="m2 8 6 3.2L14 8M2 11l6 3.2 6-3.2"/></svg>Stack</a>
+        <a href="#/admin/tests" data-page="tests"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.5 8z"/></svg>Tests</a>
+        <a href="#/admin/parts" data-page="parts" id="nav-parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>Isolated services</a>
+      </nav>
+    </div>
 
     <div class="side-foot">
       <span class="eyebrow">Consoles</span>
@@ -102,23 +107,31 @@
 
   <main class="admin-main">
     <section class="page" id="p-environment" aria-labelledby="h-environment">
-      <header class="page-head"><h1 id="h-environment">Test environments</h1><p>A test environment is a running copy of the apps on this machine, with its own test data. Your BlazeMeter and Perfecto tests run against it. Each one also has its own choice of virtual services, so you can keep one environment fully real and another one partly virtual.</p></header>
+      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-environment">Environments</h1><p>An environment is a running copy of the demos on this machine, with its own address, passwords and test data, like dev and staging. Each demo has its own stack in it: its local services and its virtual services. The stacks share the platform of the environment: the gateway and the data stores. This page has what the whole environment shares. Each demo stack has its own page.</p></header>
       <div class="page-body" id="b-environment"></div>
     </section>
+    <section class="page" id="p-setup" aria-labelledby="h-setup">
+      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-setup">Tools and keys</h1><p>The tools and the key files on this machine that every demo uses. A test or an action that needs a missing one is disabled, and its row says what is missing.</p></header>
+      <div class="page-body" id="b-setup"></div>
+    </section>
+    <section class="page" id="p-stack" aria-labelledby="h-stack">
+      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-stack">Stack</h1><p id="stack-lead"></p></header>
+      <div class="page-body">
+        <div class="page-body" id="b-app"></div>
+        <div class="page-body" id="b-virtual-services"></div>
+        <div class="page-body" id="b-stack-extra"></div>
+      </div>
+    </section>
     <section class="page" id="p-tests" aria-labelledby="h-tests">
-      <header class="page-head"><h1 id="h-tests">Run tests</h1><p id="tests-lead">Run a test against the selected environment. A test that uses devices, engines or the pipeline asks first.</p></header>
+      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-tests">Tests</h1><p id="tests-lead">Run a test against the selected environment. A test that uses devices, engines or the pipeline asks first.</p></header>
       <div class="page-body" id="b-tests"></div>
     </section>
-    <section class="page" id="p-virtual-services" aria-labelledby="h-vs">
-      <header class="page-head"><h1 id="h-vs">Virtual services</h1><p>A BlazeMeter virtual service answers in place of a part of the system. Use one when the real part is missing, not built yet, shared, or hard to control, so your BlazeMeter and Perfecto tests can still run. Nothing changes in the apps: only who answers.</p></header>
-      <div class="page-body" id="b-virtual-services"></div>
-    </section>
     <section class="page" id="p-parts" aria-labelledby="h-parts">
-      <header class="page-head"><h1 id="h-parts">One service alone</h1><p>Start one service by itself. BlazeMeter virtual services answer for everything it calls, so you can test it without the rest of the system.</p></header>
+      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-parts">Isolated services</h1><p>Start one part of this demo by itself, outside the environments. BlazeMeter virtual services answer for everything it calls, so you can test it without the rest of the system.</p></header>
       <div class="page-body" id="b-parts"></div>
     </section>
     <section class="page" id="p-activity" aria-labelledby="h-activity">
-      <header class="page-head"><h1 id="h-activity">Activity</h1><p>The jobs of this session. Select a job to read its log and its report links.</p></header>
+      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-activity">Activity</h1><p>The jobs of this session, for every demo. Select a job to read its log and its report links.</p></header>
       <div class="page-body"><div class="panel flush"><div class="jobs" id="jobs"></div></div></div>
     </section>
   </main>
