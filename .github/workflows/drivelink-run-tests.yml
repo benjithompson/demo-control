@@ -1,0 +1,112 @@
+name: DriveLink · Run tests
+
+# Start the DriveLink tests on demand (repository benjithompson/drivelink-demo), without the Perfecto and BlazeMeter
+# stages of its "Continuous testing" pipeline that you do not need. Demo Control holds the pipelines of every demo
+# that you start by hand; "Continuous testing" stays in the DriveLink repository, because a push to its main starts it.
+#   Actions -> DriveLink · Run tests -> Run workflow
+# First the gate: BlazeMeter API Monitoring (bucket "DriveLink") checks that the drivelink-proto virtual service is up.
+# The tests call it.
+#   - Perfecto: a Perforce Autonomous Testing suite (application 227) runs on a real Perfecto device.
+#   - BlazeMeter: a test in project "DriveLink" (account "BlazeMeter SE Demo", workspace "Ben T").
+#
+# Secrets: BZM_APITEST_TRIGGER_URL, BZM_APITEST_TOKEN, PAT_AUTHORIZATION, BLAZEMETER_API_KEY_ID,
+# BLAZEMETER_API_KEY_SECRET. Variable: PAT_CLOUD.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to run
+        type: choice
+        options: [perfecto, blazemeter, both]
+        default: perfecto
+      suite:
+        description: Autonomous Testing suite (Perfecto)
+        type: choice
+        options:
+          - "587 · DriveLink – CI"
+          - "584 · DriveLink – Smoke"
+          - "583 · DriveLink – Core"
+        default: "587 · DriveLink – CI"
+      blazemeter_test:
+        description: BlazeMeter test
+        type: choice
+        options:
+          - "15970009 · drivelink-api-ci (5 users, 2 min)"
+          - "15966561 · drivelink-api-load (5 users, 4 min)"
+        default: "15970009 · drivelink-api-ci (5 users, 2 min)"
+      ref:
+        description: Branch or tag of benjithompson/drivelink-demo to test
+        type: string
+        default: main
+
+# All runs use one virtual service and one demo car. Runs wait for each other.
+concurrency:
+  group: drivelink-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEMO_REPO: benjithompson/drivelink-demo
+  DEMO_REF: ${{ inputs.ref || 'main' }}
+
+jobs:
+  api:
+    name: API tests · drivelink-proto is up (API Monitoring)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - run: python3 demo/quality-engineering/api-tests/ci/api_monitoring.py
+        env:
+          BZM_APITEST_TRIGGER_URL: ${{ secrets.BZM_APITEST_TRIGGER_URL }}
+          BZM_APITEST_TOKEN: ${{ secrets.BZM_APITEST_TOKEN }}
+
+  perfecto:
+    name: Perfecto · Autonomous Testing suite ${{ inputs.suite }}
+    needs: api
+    if: inputs.target != 'blazemeter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the suite
+        run: |
+          export PAT_SUITE_ID="${SUITE%% *}"
+          python3 ci/pat_suite.py
+        env:
+          SUITE: ${{ inputs.suite }}
+          PAT_AUTHORIZATION: ${{ secrets.PAT_AUTHORIZATION }}
+          PAT_CLOUD: ${{ vars.PAT_CLOUD }}
+          PAT_APPLICATION_ID: "227"
+          PAT_ENVIRONMENT_ID: "493"
+          SUMMARY_TITLE: Perfecto AI tests (Perforce Autonomous Testing, DriveLink)
+          TIMEOUT_S: "3300"  # the Core suite has 8 scenarios
+
+  blazemeter:
+    name: BlazeMeter · ${{ inputs.blazemeter_test }}
+    needs: api
+    if: inputs.target != 'perfecto'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - name: Run the test
+        run: |
+          export BLAZEMETER_TEST_ID="${TEST%% *}"
+          python3 demo/quality-engineering/performance/ci/blazemeter_load.py
+        env:
+          TEST: ${{ inputs.blazemeter_test }}
+          BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+          BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+          TIMEOUT_S: "1500"

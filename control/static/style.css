@@ -631,3 +631,10 @@ td > .appchips:first-child { margin-top: 0; }
 /* The demo switcher sits in the sidebar, which scrolls: its list keeps the width of the sidebar. */
 #demo-pop { width: 100%; }
 .panel > .note:empty, .panel .note:empty { display: none; }
+
+/* Environments: the form that creates an environment of one demo, and the demo chip of each row */
+.env-new { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.env-new select, .env-new input { height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); font-size: 13px; color: inherit; }
+.env-new input { width: 11em; }
+.env-new select:focus-visible, .env-new input:focus-visible { outline: 2px solid var(--hi); outline-offset: 0; }
+.appchip .avatar { width: 16px; height: 16px; font-size: 10px; border-radius: 4px; }

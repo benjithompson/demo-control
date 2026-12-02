@@ -1,0 +1,158 @@
+name: Perfectum · Tests
+
+# The Perfectum MaiChart web patient portal (repository benjithompson/perfectum-demo) through the Perforce continuous
+# testing platform. Demo Control holds the pipelines of every demo; this one checks out the Perfectum repository.
+#   1. Virtual service gate: perfectum-patient-api (BlazeMeter Service Virtualization) must run and answer
+#      GET /perfectum/api/v1/health. When it is stopped, the gate starts it (input start_vs).
+#   2. API tests: the conformance suite (23 pytest checks of the Patient API contract) against the virtual service.
+#   3. Reset Demo Patients: all 10 Demo Patients go back to the seed data in the virtual service. The AI scenarios
+#      do not reset, and "Request a refill" and "Schedule an appointment" change the data of a patient.
+#   4. Perfecto AI tests: the Autonomous Testing suite "Perfectum MaiChart – Core Flows v2" (792) in Chrome.
+#
+# Each job that calls the virtual service checks it again first (ci/vs_ready.py).
+#
+# Before a run, on the Mac that runs the Web Demo App (Demo Control → Perfectum → Apps):
+#   - the Web Demo App runs with the data source "Cloud service", so that it uses the same virtual service;
+#   - its tunnel is open, and step 1 of each scenario opens the tunnel address. The repository variable
+#     PERFECTUM_WEB_URL holds that address: the job checks that it answers before it starts the suite.
+#     When the tunnel gets a new address, update step 1 of the scenarios and the variable.
+#
+# Secrets: BLAZEMETER_API_KEY_ID, BLAZEMETER_API_KEY_SECRET, PAT_AUTHORIZATION. Variables: PAT_CLOUD, PERFECTUM_WEB_URL.
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Autonomous Testing suite (application 468, Perfectum MaiChart)
+        type: choice
+        options:
+          - "792 · Perfectum MaiChart – Core Flows v2"
+          - "796 · Perfectum MaiChart- Login Flow"
+        default: "792 · Perfectum MaiChart – Core Flows v2"
+      environment:
+        description: Autonomous Testing environment
+        type: choice
+        options:
+          - "643 · Perfectum MaiChart – Chrome desktop"
+          - "650 · Web Desktop (Chrome, Firefox, Edge)"
+        default: "643 · Perfectum MaiChart – Chrome desktop"
+      start_vs:
+        description: Start perfectum-patient-api when it is stopped (uses the Service Virtualization allowance)
+        type: boolean
+        default: true
+      ref:
+        description: Branch or tag of benjithompson/perfectum-demo to test
+        type: string
+        default: main
+
+# One virtual service and one set of Demo Patients: runs wait for each other.
+concurrency:
+  group: perfectum-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEMO_REPO: benjithompson/perfectum-demo
+  DEMO_REF: ${{ inputs.ref || 'main' }}
+  VS_ARGS: --vs-id 376694 --name perfectum-patient-api --workspace 2194183 --health /perfectum/api/v1/health --export PERFECTUM_API_URL --suffix /perfectum/api/v1
+  BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+  BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+
+jobs:
+  gate:
+    name: Virtual service gate · perfectum-patient-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make sure the virtual service runs and answers
+        run: python3 ci/vs_ready.py $VS_ARGS ${{ (github.event_name != 'workflow_dispatch' || inputs.start_vs) && '--start' || '' }}
+
+  api:
+    name: API tests · conformance suite on the virtual service
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - name: Make sure the virtual service runs and answers
+        run: python3 ci/vs_ready.py $VS_ARGS
+      - name: Run the conformance suite
+        working-directory: demo/virtual-services
+        run: |
+          python3 -m pip install --quiet pytest
+          python3 -m pytest -q -p no:cacheprovider conformance --junitxml=conformance.xml
+      - name: Summary
+        if: always()
+        working-directory: demo/virtual-services
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          try:
+              s = ET.parse("conformance.xml").getroot()
+              s = s if s.tag == "testsuite" else s[0]
+              n, f, e = int(s.get("tests", 0)), int(s.get("failures", 0)), int(s.get("errors", 0))
+              print(f"### API tests (conformance suite)\n\n{'✅' if not f + e else '❌'} {n - f - e} of {n} checks passed.\n")
+          except (OSError, ET.ParseError, IndexError):
+              print("### API tests (conformance suite)\n\n❌ No result.\n")
+          PY
+
+  reset:
+    name: Reset Demo Patients · virtual service
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - name: Make sure the virtual service runs and answers
+        run: python3 ci/vs_ready.py $VS_ARGS
+      - name: Reset all 10 Demo Patients
+        run: PERFECTUM_CLOUD_URL="$PERFECTUM_API_URL" python3 demo/tools/demo_apps.py reset-patients --target cloud --patient all
+
+  perfecto:
+    name: Perfecto AI tests · ${{ inputs.suite || '792 · Perfectum MaiChart – Core Flows v2' }}
+    needs: reset
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Make sure the virtual service runs and answers
+        run: python3 ci/vs_ready.py $VS_ARGS
+      - name: Check that the Web Demo App answers through its tunnel
+        run: |
+          if [ -z "$WEB_URL" ]; then
+            echo "::warning::The variable PERFECTUM_WEB_URL is not set: the Web Demo App is not checked."
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${WEB_URL%/}/login" || true)
+          echo "The Web Demo App answers HTTP $code."
+          if [ "$code" != "200" ]; then
+            echo "::error::The Web Demo App does not answer at PERFECTUM_WEB_URL. On the Mac: Demo Control → Perfectum → Apps → Start, then Open tunnel. A new tunnel address must go into step 1 of the scenarios and into PERFECTUM_WEB_URL."
+            exit 1
+          fi
+        env:
+          WEB_URL: ${{ vars.PERFECTUM_WEB_URL }}
+      - name: Run the suite
+        run: |
+          export PAT_SUITE_ID="${SUITE%% *}" PAT_ENVIRONMENT_ID="${ENVIRONMENT%% *}"
+          python3 ci/pat_suite.py
+        env:
+          SUITE: ${{ inputs.suite || '792 · Perfectum MaiChart – Core Flows v2' }}
+          ENVIRONMENT: ${{ inputs.environment || '643 · Perfectum MaiChart – Chrome desktop' }}
+          PAT_AUTHORIZATION: ${{ secrets.PAT_AUTHORIZATION }}
+          PAT_CLOUD: ${{ vars.PAT_CLOUD }}
+          PAT_APPLICATION_ID: "468"
+          SUMMARY_TITLE: Perfecto AI tests (Perforce Autonomous Testing, Perfectum MaiChart)
+          TIMEOUT_S: "3000"

@@ -42,7 +42,7 @@ def env_vs(m: dict, props: dict) -> list[str]:
 def static_vs(manifests: list[dict], t: dict) -> list[str]:
     """The virtual services of a command that do not depend on its params or on an environment."""
     by_secret = {v["urlSecret"]: v["key"] for m in manifests for v in m.get("virtualServices", []) if v.get("urlSecret")}
-    parts = next((m.get("environment", {}).get("parts", {}) for m in manifests if m.get("base")), {})
+    parts = {k: v for m in manifests for k, v in m.get("environment", {}).get("parts", {}).items()}
     keys = list(t.get("vs", []))
     for kind, name in PLACE.findall(json.dumps({k: t.get(k) for k in ("run", "envVars", "cwd")})):
         keys += [name] if kind == "vs" else [by_secret[s] for s in parts.get(name, {}).get("secrets", []) if s in by_secret]
