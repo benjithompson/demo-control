@@ -192,6 +192,16 @@ def _bzm(m: dict) -> dict | None:
     return {"project": proj, "tests": [{**t, "url": f"{proj}/tests/{t['id']}" if proj else ""} for t in b.get("tests", [])]}
 
 
+def _links(m: dict) -> list[dict]:
+    """The links of a demo for its Overview page and the menu: [{label, url, group?, desc?}], only http(s) addresses.
+    group: BlazeMeter, Perfecto, Code and pipelines or More."""
+    out = []
+    for x in m.get("links") or []:
+        if isinstance(x, dict) and x.get("label") and re.match(r"^https?://", str(x.get("url", ""))):
+            out.append({k: str(x[k]) for k in ("label", "url", "group", "desc") if x.get(k)})
+    return out
+
+
 def catalog() -> list[dict]:
     """The manifests for the page, without the server-side fields (commands, folders, secret key names)."""
     out, ms = [], list(MANIFESTS.values())
@@ -206,6 +216,7 @@ def catalog() -> list[dict]:
             "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button")} | {"vs": vs_gate.static_vs(ms, r)} for r in m.get("resets", [])],
             "commands": [{k: c.get(k) for k in ("key", "title", "type", "needs", "params")} | {"vs": vs_gate.static_vs(ms, c)} for c in m.get("commands", [])],
             "dataTitle": m.get("dataTitle"), "accounts": m.get("accounts"), "perfecto": m.get("perfecto"), "blazemeter": _bzm(m),
+            "links": _links(m),
             "scripts": [f"/demos/{i}/{Path(s).name}" for s in (m.get("control") or {}).get("scripts", [])],
             "plugin": (PLUGINS[i].catalog() if i in PLUGINS and hasattr(PLUGINS[i], "catalog") else {}),
         })

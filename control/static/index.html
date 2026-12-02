@@ -21,12 +21,13 @@
       </button>
       <div class="menu-pop" id="menu-pop" role="menu" hidden>
         <div class="menu-sec"><span class="eyebrow" id="menu-app-label">Demo</span>
-          <div class="seg seg-sm app-seg" role="group" aria-labelledby="menu-app-label">
-          </div>
+          <input class="menu-q" id="menu-q" type="search" placeholder="Find a demo" aria-label="Find a demo" autocomplete="off" hidden>
+          <div class="menu-demos" id="menu-demos" role="group" aria-labelledby="menu-app-label"></div>
         </div>
         <div class="menu-sep" role="separator"></div>
-        <a href="#/admin" role="menuitem" class="menu-main"><b>Admin console</b><small>Environments, demo stacks, virtual services and tests</small></a>
+        <a href="#/admin" role="menuitem" class="menu-main" id="menu-admin"><b>Admin console</b><small id="menu-admin-sub">Settings, services and tests of this demo</small></a>
         <div class="menu-sep" role="separator"></div>
+        <div class="menu-sec"><span class="eyebrow" id="menu-links-label">Links</span></div>
         <div id="menu-links"></div>
       </div>
     </div>
@@ -62,78 +63,125 @@
 </div>
 
 <!-- ===================== Admin console: every control ===================== -->
+<!-- Two levels, like an organization and its projects. The workspace pages (Demos, Environments, Tools and keys,
+     Activity) cover every demo. The demo pages (Overview, Apps, Services, Tests, Isolated services, Activity) cover one
+     demo: the demo switcher chooses it. The environment picker at the top chooses the environment that every page shows. -->
 <div class="admin" id="admin">
   <aside class="sidebar" aria-label="Admin console">
     <a class="brand" href="#/" aria-label="Back to the diagram">
       <span class="logo" aria-hidden="true">D</span>
-      <span><b>Demo Control</b><small>Admin console · <span id="side-brand"></span></small></span>
+      <span><b>Demo Control</b><small>Admin console</small></span>
     </a>
     <a class="back" href="#/"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>Back to the diagram</a>
 
-    <!-- Two scopes. "All demos": the environment and what every demo stack in it shares.
-         The demo box: the pages of one demo (its stack, its tests) in that environment. -->
-    <div class="navgroup">
-      <span class="eyebrow navgroup-label">All demos</span>
-      <a class="ctx-env" href="#/admin/environment" title="See and change the environments">
-        <span class="eyebrow">Environment</span>
-        <span class="ctx-name" id="ctx-env-name"></span>
-        <span class="env-state" id="env-state"></span>
-        <span class="ctx-change">Change</span>
-      </a>
-      <nav class="sidenav" aria-label="Pages for all demos">
-        <a href="#/admin/environment" data-page="environment"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Environments</a>
-        <a href="#/admin/setup" data-page="setup"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"/><path d="m7.6 8.4 5.9-5.9M11.5 4.5l1.5 1.5M10 6l1.2 1.2"/></svg>Tools and keys<span class="badge warn" id="nav-setup" hidden></span></a>
-        <a href="#/admin/activity" data-page="activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-run" hidden></span></a>
-      </nav>
-    </div>
+    <nav class="sidenav" aria-labelledby="nav-ws-label">
+      <span class="eyebrow navgroup-label" id="nav-ws-label">Workspace</span>
+      <a href="#/admin/demos" data-nav="global:demos"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>Demos<span class="count" id="nav-demos-n"></span></a>
+      <a href="#/admin/environment" data-nav="global:environment"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="4.5" rx="1.2"/><rect x="2" y="9" width="12" height="4.5" rx="1.2"/><path d="M4.5 4.75h.01M4.5 11.25h.01"/></svg>Environments</a>
+      <a href="#/admin/setup" data-nav="global:setup"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="10.5" r="3"/><path d="m7.6 8.4 5.9-5.9M11.5 4.5l1.5 1.5M10 6l1.2 1.2"/></svg>Tools and keys<span class="badge warn" id="nav-setup" hidden></span></a>
+      <a href="#/admin/activity" data-nav="global:activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-run" hidden></span></a>
+    </nav>
 
-    <div class="navgroup appbox">
-      <span class="eyebrow navgroup-label" id="ctx-app-label">Demo</span>
-      <div class="seg seg-sm app-seg" role="group" aria-labelledby="ctx-app-label">
+    <div class="demo-nav">
+      <span class="eyebrow navgroup-label" id="demo-nav-label">Demo</span>
+      <div class="picker" id="demo-picker">
+        <button class="picker-btn" type="button" id="demo-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="demo-pop" aria-describedby="demo-btn-st">
+          <span class="avatar" id="demo-btn-av" aria-hidden="true"></span>
+          <span class="picker-txt"><b id="demo-btn-name"></b><small id="demo-btn-st"></small></span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6 3.5 3.5L11.5 6"/></svg>
+        </button>
+        <div class="pop" id="demo-pop" hidden>
+          <input class="pop-q" type="search" id="demo-q" role="combobox" aria-controls="demo-list" aria-expanded="true" aria-autocomplete="list" aria-label="Find a demo" placeholder="Find a demo" autocomplete="off">
+          <ul class="pop-list" role="listbox" id="demo-list" aria-label="Demos"></ul>
+          <a class="pop-foot" href="#/admin/demos">See all demos</a>
+        </div>
       </div>
-      <p class="hint" id="ctx-hint"></p>
-      <nav class="sidenav" aria-label="Pages for this demo">
-        <a href="#/admin/stack" data-page="stack"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 14 5 8 8.2 2 5z"/><path d="m2 8 6 3.2L14 8M2 11l6 3.2 6-3.2"/></svg>Stack</a>
-        <a href="#/admin/tests" data-page="tests"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.5 8z"/></svg>Tests</a>
-        <a href="#/admin/parts" data-page="parts" id="nav-parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>Isolated services</a>
+      <nav class="sidenav" aria-label="Pages of the selected demo">
+        <a data-nav="demo:overview" data-sec="overview"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.2 8 2.5l5.5 4.7V13a.8.8 0 0 1-.8.8H3.3a.8.8 0 0 1-.8-.8z"/><path d="M6.3 13.8V9.5h3.4v4.3"/></svg>Overview</a>
+        <a data-nav="demo:apps" data-sec="apps" id="nav-apps" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.5" y="1.8" width="7" height="12.4" rx="1.6"/><path d="M7.2 11.8h1.6"/></svg>Apps</a>
+        <a data-nav="demo:services" data-sec="services"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 14 5 8 8.2 2 5z"/><path d="m2 8 6 3.2L14 8M2 11l6 3.2 6-3.2"/></svg>Services</a>
+        <a data-nav="demo:tests" data-sec="tests"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.5 8z"/></svg>Tests</a>
+        <a data-nav="demo:parts" data-sec="parts" id="nav-parts"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6"/></svg>Isolated services</a>
+        <a data-nav="demo:activity" data-sec="activity"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8h3l2-5 3 10 2-5h3"/></svg>Activity<span class="badge" id="nav-drun" hidden></span></a>
       </nav>
     </div>
 
     <div class="side-foot">
-      <span class="eyebrow">Consoles</span>
+      <span class="eyebrow" id="side-links-label">Links</span>
       <div class="side-links" id="side-links"></div>
     </div>
   </aside>
 
   <main class="admin-main">
-    <section class="page" id="p-environment" aria-labelledby="h-environment">
-      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-environment">Environments</h1><p>An environment is a running copy of the demos on this machine, with its own address, passwords and test data, like dev and staging. Each demo has its own stack in it: its local services and its virtual services. The stacks share the platform of the environment: the gateway and the data stores. This page has what the whole environment shares. Each demo stack has its own page.</p></header>
-      <div class="page-body" id="b-environment"></div>
-    </section>
-    <section class="page" id="p-setup" aria-labelledby="h-setup">
-      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-setup">Tools and keys</h1><p>The tools and the key files on this machine that every demo uses. A test or an action that needs a missing one is disabled, and its row says what is missing.</p></header>
-      <div class="page-body" id="b-setup"></div>
-    </section>
-    <section class="page" id="p-stack" aria-labelledby="h-stack">
-      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-stack">Stack</h1><p id="stack-lead"></p></header>
-      <div class="page-body">
-        <div class="page-body" id="b-app"></div>
-        <div class="page-body" id="b-virtual-services"></div>
-        <div class="page-body" id="b-stack-extra"></div>
+    <header class="admin-top">
+      <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
+      <div class="picker env-picker" id="env-picker">
+        <button class="picker-btn env-btn" type="button" id="env-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="env-pop">
+          <span class="eyebrow">Environment</span><i class="dot" id="env-dot" aria-hidden="true"></i><b class="mono" id="env-btn-name"></b><small id="env-btn-st"></small><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6 3.5 3.5L11.5 6"/></svg>
+        </button>
+        <div class="pop pop-right" id="env-pop" hidden>
+          <p class="pop-note">Every page shows this environment. Selecting one does not start or change it.</p>
+          <ul class="pop-list" role="listbox" id="env-list" aria-label="Environments" tabindex="0"></ul>
+          <a class="pop-foot" href="#/admin/environment">Manage environments</a>
+        </div>
       </div>
-    </section>
-    <section class="page" id="p-tests" aria-labelledby="h-tests">
-      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-tests">Tests</h1><p id="tests-lead">Run a test against the selected environment. A test that uses devices, engines or the pipeline asks first.</p></header>
-      <div class="page-body" id="b-tests"></div>
-    </section>
-    <section class="page" id="p-parts" aria-labelledby="h-parts">
-      <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-parts">Isolated services</h1><p>Start one part of this demo by itself, outside the environments. BlazeMeter virtual services answer for everything it calls, so you can test it without the rest of the system.</p></header>
-      <div class="page-body" id="b-parts"></div>
-    </section>
-    <section class="page" id="p-activity" aria-labelledby="h-activity">
-      <header class="page-head"><span class="eyebrow scope">All demos</span><h1 id="h-activity">Activity</h1><p>The jobs of this session, for every demo. Select a job to read its log and its report links.</p></header>
-      <div class="page-body"><div class="panel flush"><div class="jobs" id="jobs"></div></div></div>
-    </section>
+    </header>
+
+    <div class="admin-pages">
+      <!-- Workspace pages -->
+      <section class="page" data-scope="global" data-page="demos" id="p-demos" aria-labelledby="h-demos" hidden>
+        <header class="page-head"><h1 id="h-demos">Demos</h1><p>Every demo on this machine. Select a demo to see its settings, services and tests. The state is the state of its stack in the selected environment.</p></header>
+        <div class="page-body" id="b-demos"></div>
+      </section>
+      <section class="page" data-scope="global" data-page="environment" id="p-environment" aria-labelledby="h-environment" hidden>
+        <header class="page-head"><h1 id="h-environment">Environments</h1><p>An environment is a running copy of the demos on this machine, like dev or staging. Each demo has its own stack in it; the stacks share the gateway and the data stores. This page has what the whole environment shares. The settings of one demo are on the pages of that demo.</p></header>
+        <div class="page-body" id="b-environment"></div>
+      </section>
+      <section class="page" data-scope="global" data-page="setup" id="p-setup" aria-labelledby="h-setup" hidden>
+        <header class="page-head"><h1 id="h-setup">Tools and keys</h1><p>The tools and the key files on this machine that every demo uses. A test or an action that needs a missing one is disabled, and its row says what is missing.</p></header>
+        <div class="page-body" id="b-setup"></div>
+      </section>
+      <section class="page" data-scope="global" data-page="activity" id="p-activity" aria-labelledby="h-activity" hidden>
+        <header class="page-head"><h1 id="h-activity">Activity</h1><p>The jobs of this session. Select a job to read its log and its report links.</p></header>
+        <div class="page-body"><section class="panel flush">
+          <div class="toolbar"><div><h2>Jobs</h2><small id="jobs-count"></small></div>
+            <label class="filter"><span class="sr">Show the jobs of</span><select id="jobs-filter" aria-label="Show the jobs of"><option value="">All demos</option></select></label></div>
+          <div class="jobs" id="jobs"></div></section></div>
+      </section>
+
+      <!-- Demo pages: the plug-in of the selected demo fills b-app, b-virtual-services, b-tests and b-parts -->
+      <section class="page" data-scope="demo" data-page="overview" id="p-overview" aria-labelledby="h-overview" hidden>
+        <header class="page-head demo-head"><span class="avatar lg" id="ov-av" aria-hidden="true"></span>
+          <div><h1 id="h-overview"></h1><p id="stack-lead"></p></div></header>
+        <div class="page-body">
+          <div class="page-body" id="b-app"></div>
+          <div class="ov-grid">
+            <section class="panel" id="ov-services" aria-labelledby="ov-services-h"></section>
+            <section class="panel" id="ov-activity" aria-labelledby="ov-activity-h"></section>
+          </div>
+          <section class="panel" id="ov-resources" aria-labelledby="ov-resources-h"></section>
+        </div>
+      </section>
+      <section class="page" data-scope="demo" data-page="apps" id="p-apps" aria-labelledby="h-apps" hidden>
+        <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-apps">Apps</h1><p>The front ends of this demo that run on this machine, outside the environments.</p></header>
+        <div class="page-body" id="b-stack-extra"></div>
+      </section>
+      <section class="page" data-scope="demo" data-page="services" id="p-services" aria-labelledby="h-services" hidden>
+        <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-services">Services</h1><p id="services-lead"></p></header>
+        <div class="page-body" id="b-virtual-services"></div>
+      </section>
+      <section class="page" data-scope="demo" data-page="tests" id="p-tests" aria-labelledby="h-tests" hidden>
+        <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-tests">Tests</h1><p id="tests-lead">Run a test against the selected environment. A test that uses devices, engines or the pipeline asks first.</p></header>
+        <div class="page-body" id="b-tests"></div>
+      </section>
+      <section class="page" data-scope="demo" data-page="parts" id="p-parts" aria-labelledby="h-parts" hidden>
+        <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-parts">Isolated services</h1><p>Start one part of this demo by itself, outside the environments. BlazeMeter virtual services answer for everything it calls, so you can test it without the rest of the system.</p></header>
+        <div class="page-body" id="b-parts"></div>
+      </section>
+      <section class="page" data-scope="demo" data-page="activity" id="p-dactivity" aria-labelledby="h-dactivity" hidden>
+        <header class="page-head"><span class="eyebrow scope app-scope"></span><h1 id="h-dactivity">Activity</h1><p>The jobs of this demo in this session. Select a job to read its log and its report links.</p></header>
+        <div class="page-body"><section class="panel flush"><div class="jobs" id="demo-jobs"></div></section></div>
+      </section>
+    </div>
   </main>
 </div>
 
