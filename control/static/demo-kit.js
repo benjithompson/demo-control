@@ -25,7 +25,7 @@
     function envWhy() {
       const e = ctx.env(), d = st(e);
       if (!e || !e.running) return "Start the environment first.";
-      if (!d.on) return `Turn the ${M.name} stack on first, on its Stack page.`;
+      if (!d.on) return `Turn the ${M.name} stack on first, on its Overview page.`;
       if (E.health && d.health !== 200) return `Wait until the ${M.short || M.name} API is healthy.`;
       return "";
     }
@@ -48,17 +48,17 @@
       const good = !E.health || d.health === 200;
       return { cls: good ? "ok" : "warn", text: `${M.short || M.name} ${good ? "running" : "starting"}`, short: good ? "running" : "starting" };
     }
-    const hint = () => { const e = ctx.env(); return !e ? "" : st(e).on ? `The ${M.name} stack runs in ${e.name}, on the shared platform: the gateway and the data stores.` : `The ${M.name} stack is off in ${e.name}. Turn it on on its Stack page.`; };
+    const hint = () => { const e = ctx.env(); return !e ? "" : st(e).on ? `The ${M.name} stack runs in ${e.name}, on the shared platform: the gateway and the data stores.` : `The ${M.name} stack is off in ${e.name}. Turn it on on its Overview page.`; };
     const virtualInUse = (e) => (st(e).on ? SEAMS.filter((s) => (st(e).seams?.[s.k] || s.default) === "virtual").map((s) => s.title) : null);
 
-    /* ---------- the panel at the top of the Stack page of the demo ---------- */
+    /* ---------- the stack panel at the top of the Overview page of the demo ---------- */
     function envPanel(slot) {
       const n = ctx.envName();
       if (!slot) return;
       const a = M.accounts;
       slot.innerHTML = `
         <div class="panel-head">
-          <div><div class="title-row"><h2>${esc(M.name)} stack in <span class="mono">${esc(n)}</span></h2><span class="state" id="${id}-badge"></span></div>
+          <div><div class="title-row"><h2>Stack in <span class="mono">${esc(n)}</span></h2><span class="state" id="${id}-badge"></span></div>
           <p class="sub">${esc(E.about || "")}</p></div>
           <div class="row"><button class="btn primary" id="${id}-on" type="button">Turn on</button><button class="btn" id="${id}-off" type="button">Turn off</button></div>
         </div>
@@ -90,7 +90,7 @@
     /* ---------- seams and virtual services ---------- */
     const SW = ctx.switches({
       id: `${id}-switches`, seams: SEAMS, now: seamNow, busy: busyEnv,
-      enabled: () => (!ctx.env() ? "This environment is not set up yet." : !st(ctx.env()).on ? `The ${M.name} stack is off in this environment. Turn it on at the top of this page.` : ""),
+      enabled: () => (!ctx.env() ? "This environment is not set up yet." : !st(ctx.env()).on ? `The ${M.name} stack is off in this environment. Turn it on on its Overview page.` : ""),
       apply: (d, lines) => act("demo.modes", { demo: id, env: ctx.envName(), seams: { ...seamNow(), ...d } },
         { confirm: [`Apply ${lines.length === 1 ? "this change" : "these changes"} to ${ctx.envName()}?`, `${lines.join(" ")} Only the parts that change restart.`, "Apply"] }),
     });
@@ -158,7 +158,7 @@
       }
     }
 
-    /** The default Run tests, Virtual services and One service alone pages. extra: html to add to each page. */
+    /** The default Tests, Services and Isolated services pages. extra: html to add to each page. */
     function buildPages(extra = {}) {
       SW.reset();
       const n = ctx.envName();

@@ -87,43 +87,78 @@
   const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? s + " s" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
   const dur = (j) => { const s = Math.round((j.ended || Date.now() / 1000) - j.started); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
 
-  /* ---------- pages ---------- */
-  /* Two scopes. GLOBAL pages are the same for every demo; the other pages show the selected demo. */
-  const GLOBAL = ["environment", "setup", "activity"];
-  const ADMIN = ["environment", "setup", "activity", "stack", "tests", "parts"];
-  const TITLES = { environment: "Environments", setup: "Tools and keys", activity: "Activity", stack: "Stack", tests: "Tests", parts: "Isolated services" };
-  /** The pages of the last versions: their links open the page that holds them now. */
-  const MOVED = { routing: "stack", "virtual-services": "stack", app: "stack" };
+  /* ---------- pages ----------
+     Two levels, like an organization and its projects:
+     - workspace pages, the same for every demo:  #/admin/<page>                (GLOBAL)
+     - demo pages, for one demo:                   #/admin/demo/<id>/<section>   (SECTIONS)
+     The environment picker at the top of the admin console chooses the environment that every page shows. */
+  const GLOBAL = ["demos", "environment", "setup", "activity"];
+  const SECTIONS = ["overview", "apps", "services", "tests", "parts", "activity"];
+  const TITLES = { demos: "Demos", environment: "Environments", setup: "Tools and keys", activity: "Activity" };
+  const SEC_TITLES = { overview: "Overview", apps: "Apps", services: "Services", tests: "Tests", parts: "Isolated services", activity: "Activity" };
+  /** The pages of the last versions (one level, for the selected demo): their links open the demo page that holds them now. */
+  const MOVED = { stack: "overview", app: "overview", routing: "services", "virtual-services": "services", tests: "tests", parts: "parts" };
   const isAdmin = () => document.body.dataset.area === "admin";
-  /** Only the app that owns the parts that start alone (hook partEnvPage) has the page One service alone. */
+  /** Only the demo that owns the parts that start alone (hook partEnvPage) has the page Isolated services. */
   const hasParts = () => !Object.keys(PLUG).length || plug() === partOwner();
+  /** A demo has the page Apps when its plug-in adds panels after its stack panel (Perfectum: the Demo Apps on this Mac). */
+  let hasApps = false;
+  const sectionOn = (s) => SECTIONS.includes(s) && (s !== "parts" || hasParts()) && (s !== "apps" || hasApps || builtFor !== demo + ":" + envName);
+  const demoHref = (id, s = "overview") => `#/admin/demo/${encodeURIComponent(id)}/${s}`;
+  let scope = "global", page = "demos", lastRoute = "";
   function route() {
     const h = location.hash.replace(/^#\/?/, "");
-    let [a, b] = h.split("/");
-    if (ADMIN.includes(a) || MOVED[a]) { b = a; a = "admin"; } // the links of the last versions
-    if (MOVED[b]) b = MOVED[b];
-    if (a === "admin") {
-      const saved = store.get("dl.adminPage", "environment");
-      let page = ADMIN.includes(b) ? b : ADMIN.includes(saved) ? saved : "environment";
-      if (MOVED[page]) page = MOVED[page];
-      if (page === "parts" && !hasParts()) page = "stack";
-      if (h !== "admin/" + page) history.replaceState(null, "", "#/admin/" + page);
+    let seg = h.split("/").map((x) => decodeURIComponent(x));
+    if (GLOBAL.includes(seg[0]) || MOVED[seg[0]]) seg = ["admin", ...seg];   // the links of the last versions
+    if (seg[0] === "admin") {
+      const ready = Object.keys(DEMO_NAME).length > 0;
+      let sc, pg, id = demo;
+      if (seg[1] === "demo") { sc = "demo"; id = seg[2] || demo; pg = seg[3]; }
+      else if (MOVED[seg[1]]) { sc = "demo"; pg = MOVED[seg[1]]; }
+      else if (GLOBAL.includes(seg[1])) { sc = "global"; pg = seg[1]; }
+      else {
+        const saved = store.get("dl.adminRoute", "").split("/");
+        if (saved[0] === "demo") { sc = "demo"; id = saved[1] || demo; pg = saved[2]; } else { sc = "global"; pg = GLOBAL.includes(saved[0]) ? saved[0] : "demos"; }
+      }
+      if (sc === "demo" && ready) {
+        if (!DEMO_NAME[id]) id = demo;
+        if (id !== demo) setDemo(id);
+        if (!sectionOn(pg)) pg = "overview";
+      } else if (sc === "demo") { pg = SECTIONS.includes(pg) ? pg : "overview"; }
+      scope = sc; page = pg;
+      const want = sc === "demo" ? `admin/demo/${encodeURIComponent(ready ? demo : id)}/${pg}` : `admin/${pg}`;
+      if (h !== want && (ready || sc === "global")) history.replaceState(null, "", "#/" + want);
       document.body.dataset.area = "admin";
-      document.body.dataset.page = page;
-      $$(".sidenav a").forEach((x) => { if (x.dataset.page === page) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
-      store.set("dl.adminPage", page);
-      document.title = GLOBAL.includes(page) ? `${TITLES[page]} · Demo Control` : `${TITLES[page]} · ${DEMO_NAME[demo]} · Demo Control`;
+      document.body.dataset.scope = sc;
+      document.body.dataset.page = pg;
+      $$(".admin-pages > .page").forEach((p) => { p.hidden = !(p.dataset.scope === sc && p.dataset.page === pg); });
+      $$("[data-nav]").forEach((x) => { if (x.dataset.nav === `${sc}:${pg}`) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
+      store.set("dl.adminRoute", sc === "demo" ? `demo/${ready ? demo : id}/${pg}` : pg);
+      document.title = sc === "global" ? `${TITLES[pg]} · Demo Control` : `${SEC_TITLES[pg]} · ${DEMO_NAME[demo] || ""} · Demo Control`;
+      renderCrumbs();
       stopShow();
+      closePickers();
+      if (lastRoute !== want) { lastRoute = want; window.scrollTo(0, 0); }
     } else {
+      lastRoute = "";
       if (h !== "") history.replaceState(null, "", "#/");
       document.body.dataset.area = "home";
       delete document.body.dataset.page;
+      delete document.body.dataset.scope;
       if (!$("#drawer").hidden) $("#drawer-close").click();
-      document.title = `${DEMO_NAME[demo]} · Demo Control`;
+      document.title = `${DEMO_NAME[demo] || "Demo Control"} · Demo Control`;
     }
     closeMenu();
   }
   window.addEventListener("hashchange", route);
+  /** The breadcrumb at the top of the admin console: Demos › <demo> › <page>, or Demo Control › <page>. */
+  function renderCrumbs() {
+    const el = $("#crumbs"); if (!el) return;
+    const sep = `<span class="sep" aria-hidden="true">/</span>`;
+    el.innerHTML = scope === "demo"
+      ? `<a href="#/admin/demos">Demos</a>${sep}<a href="${demoHref(demo)}"${page === "overview" ? ` aria-current="page"` : ""}>${esc(DEMO_NAME[demo] || demo)}</a>${page !== "overview" ? `${sep}<span aria-current="page">${esc(SEC_TITLES[page])}</span>` : ""}`
+      : `<span>Workspace</span>${sep}<span aria-current="page">${esc(TITLES[page] || "")}</span>`;
+  }
 
   /* ---------- home: diagram view and menu ---------- */
   function setView(v) {
@@ -150,44 +185,174 @@
   $("#level-detail").addEventListener("click", () => setLevel("detail"));
   setLevel(store.get("dl.level", "detail"));
 
-  /* ---------- the demo: which app and platform the diagram and the admin pages show ---------- */
-  /** The labels that say which app an app page belongs to, and the app pages that this app has. */
+  /* ---------- the demo: which demo the diagram and the demo pages show ---------- */
+  const manifest = (id = demo) => (CAT?.manifests || []).find((x) => x.id === id);
+  /** A small square with the first letter of the demo, in a color made from its id: the demos are easy to tell apart in long lists. */
+  function avatar(id, cls = "") {
+    let h = 0; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) % 360;
+    const name = DEMO_NAME[id] || id;
+    return `<span class="avatar ${cls}" style="--h:${h}" aria-hidden="true">${esc(name.replace(/[^A-Za-z0-9]/g, "").charAt(0).toUpperCase())}</span>`;
+  }
+  /** The labels that say which demo a demo page belongs to, and the demo pages that this demo has. */
   function renderScope() {
     const name = DEMO_NAME[demo] || "";
     $$(".app-scope").forEach((x) => { x.textContent = name; });
     $("#nav-parts").hidden = !hasParts();
+    $("#nav-apps").hidden = !hasApps;
+    $$("[data-sec]").forEach((a) => { a.href = demoHref(demo, a.dataset.sec); });
+    $("#demo-btn-name").textContent = name;
+    $("#demo-btn-av").outerHTML = avatar(demo).replace('class="avatar ', 'id="demo-btn-av" class="avatar ');
+    $("#h-overview").textContent = name;
+    $("#ov-av").outerHTML = avatar(demo, "lg").replace('class="avatar ', 'id="ov-av" class="avatar ');
+    $("#menu-admin").href = demoHref(demo);
+    $("#menu-admin-sub").textContent = `Settings, services and tests of ${name}`;
+    renderCrumbs();
   }
-  function selectDemo(d) {
+  /** Change the selected demo. It does not change the address: route() and selectDemo() do. */
+  function setDemo(d) {
     stopShow();
     demo = DEMO_NAME[d] ? d : Object.keys(DEMO_NAME)[0];
     store.set("dl.demo", demo);
     document.body.dataset.demo = demo;
-    $$(".demo-select").forEach((s) => { s.value = demo; });
-    $$(".app-seg [data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.demo === demo)));
     $("#brand-name").textContent = DEMO_NAME[demo];
-    $("#side-brand").textContent = DEMO_NAME[demo];
-    renderScope();
+    hasApps = false;
     if (isNoGw() && !plug()?.partEnvPage) { envName = lastFull; store.set("dl.env", envName); }
     for (const [id, tk] of animating) { allMaps().forEach((m) => m.stop(tk)); animating.delete(id); }
     allMaps().forEach((m) => m.stopAll());
     builtFor = "";
+    renderScope();
     showMap();
     renderShows();
-    route();
+    renderMenu();
     render();
   }
-  $$(".demo-select").forEach((s) => s.addEventListener("change", (ev) => selectDemo(ev.target.value)));
-  $$(".app-seg [data-demo]").forEach((b) => b.addEventListener("click", () => { selectDemo(b.dataset.demo); if (b.closest(".menu")) closeMenu(); }));
+  /** Select a demo from a switcher. In the admin console, open the same page of the other demo (or its overview). */
+  function selectDemo(d) {
+    if (isAdmin()) {
+      const s = scope === "demo" ? page : "overview";
+      location.hash = demoHref(d, s === "parts" || s === "apps" ? "overview" : s);
+      if (scope === "global") return;   // the hashchange opens the demo
+    }
+    setDemo(d);
+    route();
+  }
 
+  /* ---------- home: the menu (the demo switch, the admin console, the links of the demo) ---------- */
   function closeMenu() { $("#menu-pop").hidden = true; $("#menu-btn").setAttribute("aria-expanded", "false"); }
+  /** The demo switch of the menu. With many demos, a search field filters the list. */
+  function renderMenu() {
+    const all = (CAT?.manifests || []).filter((m) => DEMO_NAME[m.id]);
+    const q = $("#menu-q"); q.hidden = all.length <= 6;
+    const t = q.hidden ? "" : q.value.trim().toLowerCase();
+    const list = all.filter((m) => !t || `${m.name} ${m.short || ""} ${m.tagline || ""}`.toLowerCase().includes(t));
+    $("#menu-demos").innerHTML = list.length ? list.map((m) => `<button type="button" role="menuitemradio" aria-checked="${m.id === demo}" data-demo="${esc(m.id)}">${avatar(m.id)}<span><b>${esc(m.name)}</b><small>${esc(m.tagline || "")}</small></span></button>`).join("")
+      : `<p class="menu-none">No demo matches.</p>`;
+    $("#menu-links-label").textContent = `Links · ${DEMO_NAME[demo] || ""}`;
+    const res = resources(manifest());
+    $("#menu-links").innerHTML = res.length ? res.map((r) => `<a class="ext" role="menuitem" href="${esc(r.url)}" target="_blank" rel="noopener"><span><b>${esc(r.label)}</b><small>${esc(r.group)}</small></span></a>`).join("")
+      : `<p class="menu-none">This demo has no links. Add them to its demo.json.</p>`;
+  }
+  $("#menu-q").addEventListener("input", renderMenu);
+  $("#menu-demos").addEventListener("click", (ev) => { const b = ev.target.closest("[data-demo]"); if (!b) return; closeMenu(); selectDemo(b.dataset.demo); });
   $("#menu-btn").addEventListener("click", (ev) => {
     ev.stopPropagation();
     const open = $("#menu-pop").hidden;
     $("#menu-pop").hidden = !open; $("#menu-btn").setAttribute("aria-expanded", String(open));
-    if (open) $("#menu-pop a")?.focus();
+    if (open) { renderMenu(); ($("#menu-q").hidden ? $("#menu-demos [aria-checked=true]") || $("#menu-pop a") : $("#menu-q")).focus(); }
   });
   document.addEventListener("click", (ev) => { if (!ev.target.closest(".menu")) closeMenu(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#menu-pop").hidden) { closeMenu(); $("#menu-btn").focus(); } });
+
+  /* ---------- the links of a demo: its BlazeMeter project, its Autonomous Testing app, its reports ----------
+     From its manifest (blazemeter.project, perfecto.autonomous, links), and for the base demo the links that its
+     plug-in adds at the top of the catalog (links, reportLinks, apimon). */
+  const RES_GROUPS = ["BlazeMeter", "Perfecto", "Code and pipelines", "More"];
+  function resources(m) {
+    if (!m || !CAT) return [];
+    const L = CAT.links || {}, R = CAT.reportLinks || {}, out = [];
+    const add = (group, label, url, sub = "") => { if (url && /^https?:\/\//.test(url) && !out.some((x) => x.url === url)) out.push({ group: RES_GROUPS.includes(group) ? group : "More", label, url, sub }); };
+    for (const l of m.links || []) add(l.group, l.label, l.url, l.desc);
+    add("BlazeMeter", "BlazeMeter project", m.blazemeter?.project || (m.base ? L.blazemeter : ""), "Performance tests, reports and Test Data");
+    if (m.base) for (const b of CAT.apimon || []) add("BlazeMeter", `API Monitoring: ${b.name}`, b.url, b.checks);
+    const pat = m.perfecto?.autonomous || (m.base ? L.autonomous || R.autonomous : "");
+    add("Perfecto", /\/application\/\d+/.test(pat || "") ? "Autonomous Testing app" : "Autonomous Testing", pat, (m.perfecto?.suites || []).map((s) => s.name).join(", ") || "AI test scenarios and suites");
+    if (m.perfecto || m.base) {
+      add("Perfecto", "Smart Reporting", R.perfectoReporting, "The reports of the Perfecto runs");
+      add("Perfecto", "Perfecto", L.perfecto, "Real devices and browsers");
+    }
+    if (m.base) add("Code and pipelines", "GitHub Actions", L.github, "The workflows of the demo");
+    return out.sort((a, b) => RES_GROUPS.indexOf(a.group) - RES_GROUPS.indexOf(b.group));
+  }
+  const RES_TONE = { BlazeMeter: "bzm", Perfecto: "perf" };
+  const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return ""; } };
+
+  /* ---------- pickers: the demo switcher (sidebar) and the environment picker (top of the admin console) ----------
+     A button opens a list. With a search field, the field keeps the focus (combobox); the arrow keys move in the list,
+     Enter selects, Escape closes. */
+  const pickers = [];
+  function makePicker({ btn, pop, list, q, items, onPick }) {
+    let active = 0, shown = [];
+    const focusEl = () => q || list;
+    function fill() {
+      const activeId = shown[active]?.id;
+      const t = (q?.value || "").trim().toLowerCase();
+      shown = items().filter((x) => !t || x.text.toLowerCase().includes(t));
+      active = Math.max(0, shown.findIndex((x) => x.id === activeId));
+      if (activeId === undefined || !shown.some((x) => x.id === activeId)) active = Math.max(0, shown.findIndex((x) => x.selected));
+      const html = shown.length ? shown.map((x, i) => `<li role="option" id="${list.id}-${i}" data-id="${esc(x.id)}" aria-selected="${x.selected}">${x.html}</li>`).join("") : `<li class="none">No match</li>`;
+      if (list.dataset.h !== html) { list.innerHTML = html; list.dataset.h = html; }
+      mark();
+    }
+    function mark() {
+      const opts = $$("[role=option]", list);
+      opts.forEach((li, i) => li.classList.toggle("active", i === active));
+      focusEl().setAttribute("aria-activedescendant", opts[active]?.id || "");
+      opts[active]?.scrollIntoView({ block: "nearest" });
+    }
+    function open() { closePickers(); pop.hidden = false; btn.setAttribute("aria-expanded", "true"); if (q) q.value = ""; shown = []; fill(); focusEl().focus(); }
+    function close(focus) { if (pop.hidden) return; pop.hidden = true; btn.setAttribute("aria-expanded", "false"); if (focus) btn.focus(); }
+    function pick(i) { const x = shown[i]; if (!x) return; close(true); onPick(x.id); }
+    btn.addEventListener("click", (ev) => { ev.stopPropagation(); if (pop.hidden) open(); else close(true); });
+    btn.addEventListener("keydown", (ev) => { if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && pop.hidden) { ev.preventDefault(); open(); } });
+    list.addEventListener("click", (ev) => { const li = ev.target.closest("[role=option]"); if (li) pick(+li.id.slice(list.id.length + 1)); });
+    focusEl().addEventListener("keydown", (ev) => {
+      const k = ev.key;
+      if (k === "ArrowDown" || k === "ArrowUp") { ev.preventDefault(); active = Math.min(shown.length - 1, Math.max(0, active + (k === "ArrowDown" ? 1 : -1))); mark(); }
+      else if (k === "Home" && !q) { ev.preventDefault(); active = 0; mark(); }
+      else if (k === "End" && !q) { ev.preventDefault(); active = shown.length - 1; mark(); }
+      else if (k === "Enter") { ev.preventDefault(); pick(active); }
+      else if (k === "Escape") { ev.preventDefault(); ev.stopPropagation(); close(true); }
+      else if (k === "Tab") close(false);
+    });
+    q?.addEventListener("input", () => { shown = []; fill(); });
+    pop.addEventListener("click", (ev) => { if (ev.target.closest("a")) close(false); });
+    const p = { refresh: () => { if (!pop.hidden) fill(); }, close, el: btn.parentElement };
+    pickers.push(p);
+    return p;
+  }
+  function closePickers() { pickers.forEach((p) => p.close(false)); }
+  document.addEventListener("click", (ev) => { pickers.forEach((p) => { if (!p.el.contains(ev.target)) p.close(false); }); });
+
+  /** The demo switcher: every demo, with the state of its stack in the selected environment. */
+  const demoPicker = makePicker({
+    btn: $("#demo-btn"), pop: $("#demo-pop"), list: $("#demo-list"), q: $("#demo-q"),
+    items: () => (CAT?.manifests || []).filter((m) => DEMO_NAME[m.id]).map((m) => {
+      const [cls, w] = isNoGw() ? ["", ""] : appState(m, env());
+      return { id: m.id, selected: m.id === demo, text: `${m.name} ${m.short || ""} ${m.tagline || ""}`,
+        html: `${avatar(m.id)}<span class="opt-txt"><b>${esc(m.name)}</b><small>${esc(m.tagline || "")}</small></span>${w ? `<span class="opt-st"><i class="appdot ${cls}"></i>${esc(w)}</span>` : ""}` };
+    }),
+    onPick: (id) => selectDemo(id),
+  });
+  /** The environment picker: the environments of this machine, with their state. */
+  const envPicker = makePicker({
+    btn: $("#env-btn"), pop: $("#env-pop"), list: $("#env-list"), q: null,
+    items: () => fullEnvs().map((e) => {
+      const [c, w] = envWord(e);
+      return { id: e.name, selected: e.name === envName, text: e.name,
+        html: `<i class="dot ${c}"></i><span class="opt-txt"><b class="mono">${esc(e.name)}</b><small>localhost:${esc(e.port)} · ${esc(appsOn(e).length)} demo${appsOn(e).length === 1 ? "" : "s"} on</small></span><span class="opt-st">${esc(w)}</span>` };
+    }),
+    onPick: (n) => pickEnv(n),
+  });
 
   /* ---------- state helpers ---------- */
   const env = () => (ST?.envs || []).find((e) => e.name === envName && e.kind === "full");
@@ -217,7 +382,7 @@
     const all = (CAT?.manifests || []).flatMap((m) => m.virtualServices || []);
     const name = (k) => all.find((v) => v.key === k)?.name || k;
     const st = (k) => { const s = VS.data[k].status; return s === "NOT_DEPLOYED" ? "not deployed" : s.toLowerCase(); };
-    return `Needs ${stopped.length === 1 ? "a virtual service that is" : "virtual services that are"} not running: ${stopped.map((k) => `${name(k)} (${st(k)})`).join(", ")}. Start ${stopped.length === 1 ? "it" : "them"} on Virtual services.`;
+    return `Needs ${stopped.length === 1 ? "a virtual service that is" : "virtual services that are"} not running: ${stopped.map((k) => `${name(k)} (${st(k)})`).join(", ")}. Start ${stopped.length === 1 ? "it" : "them"} on the Services page of the demo.`;
   }
   const runningJob = (pred) => (ST?.jobs || []).find((j) => j.status === "running" && pred(j));
   function selectEnv(name) {
@@ -241,25 +406,28 @@
     const good = e.running === e.total && e.health === 200;
     return { cls: good ? "ok" : "warn", text: `${good ? "Running" : "Starting"} · ${e.running} of ${e.total || 14} containers`, short: good ? "running" : "starting" };
   }
-  /** The environment card of the sidebar (all apps: the state of the environment), and the chip on the home page
-   * (the state of the app on show in it). */
+  /** The state of an environment in one word: [class, word]. */
+  function envWord(e) {
+    if (!e) return ["", "Not set up"];
+    if (runningJob((j) => j.kind?.env === e.name && (j.kind?.type === "env" || j.kind?.type === "tunnel"))) return ["warn", "Changing"];
+    if (!e.running) return ["", "Stopped"];
+    return e.running === e.total && e.health === 200 ? ["ok", "Running"] : ["warn", "Starting"];
+  }
+  /** The environment picker at the top of the admin console, the demo switcher, and the chip on the home page
+   * (the state of the demo on show in the environment). */
   function renderEnvSelect() {
     const envs = fullEnvs();
     if (envs.length && !isNoGw() && !envs.find((e) => e.name === envName)) { envName = envs[0].name; builtFor = ""; }
     const g = envStatus(), s = plug()?.status ? plug().status() : g;
     const shown = isNoGw() ? "no-gateway" : envName;
-    $("#ctx-env-name").textContent = shown;
-    $("#env-state").innerHTML = `<i class="${g.cls}"></i>${esc(g.text)}`;
+    $("#env-btn-name").textContent = shown || "none";
+    $("#env-dot").className = "dot " + g.cls;
+    $("#env-btn-st").textContent = g.short;
+    $("#env-btn").title = `${shown}: ${g.text}. Every page shows this environment.`;
     $("#home-env").innerHTML = `<i class="${s.cls}"></i>${esc(shown)} · ${esc(s.short)}`;
-    const e = env();
-    for (const b of $$(".appbox [data-demo]")) {
-      const m = (CAT?.manifests || []).find((x) => x.id === b.dataset.demo); if (!m) continue;
-      const [cls, w] = isNoGw() ? ["", ""] : appState(m, e);
-      $(".appdot", b).className = "appdot " + cls; $(".appst", b).textContent = w;
-      b.title = isNoGw() ? m.name : `${m.name} is ${w.toLowerCase()} in ${envName}`;
-    }
-    $("#ctx-hint").textContent = isNoGw() ? "no-gateway is an isolated setup of DriveLink: only Care Console 2.0. The other demos need an environment."
-      : !e ? "" : plug()?.hint ? plug().hint() : "";
+    const m = manifest(), [cls, w] = isNoGw() || !m ? ["", ""] : appState(m, env());
+    $("#demo-btn-st").innerHTML = isNoGw() ? "Isolated setup: no-gateway" : w ? `<i class="appdot ${cls}"></i>${esc(w)} in ${esc(envName)}` : "";
+    demoPicker.refresh(); envPicker.refresh();
   }
   /** The demos that run in an environment: the base demo always, every other demo when it is on. */
   const appsIn = (e) => (CAT?.manifests || []).filter((m) => m.base || e?.demos?.[m.id]?.on).map((m) => m.name);
@@ -373,27 +541,108 @@
     }
     return { html, wire, update, reset: () => { draft = null; } };
   }
-  let envBuilt = "", setupBuilt = false;
+  let envBuilt = "", setupBuilt = false, demosBuilt = false;
   function buildAdmin() {
     builtFor = demo + ":" + envName;
     if (envBuilt !== envName) buildEnvPage();
     if (!setupBuilt) buildSetupPage();
+    if (!demosBuilt) buildDemosPage();
     buildAppPage();
     plug()?.buildAdmin();
-    const c = CAT.links;
-    const links = [["BlazeMeter project", c.blazemeter], ["API Monitoring", CAT.apimon?.[0]?.url], ["Perfecto", c.perfecto], ["Smart Reporting", CAT.reportLinks?.perfectoReporting], ["Autonomous Testing", c.autonomous], ["GitHub Actions", c.github]].filter(([, u]) => u);
-    $("#side-links").innerHTML = links.map(([n, u]) => `<a class="ext" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("");
-    $("#menu-links").innerHTML = links.map(([n, u]) => `<a class="ext" role="menuitem" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("");
+    buildOverview();
+    const res = resources(manifest());
+    $("#side-links-label").textContent = `Links · ${manifest()?.short || DEMO_NAME[demo] || ""}`;
+    $("#side-links").innerHTML = res.length ? res.map((r) => `<a class="ext" href="${esc(r.url)}" target="_blank" rel="noopener" title="${esc(r.sub)}">${esc(r.label)}</a>`).join("") : `<span class="muted">No links</span>`;
+    renderMenu();
+    renderScope();
+    if (isAdmin() && scope === "demo") route();   // the demo pages that this demo has are known now
+  }
+
+  /* =====================================================================
+     Demos (workspace): every demo, as cards, with the state of its stack in the selected environment.
+     A search field and a filter keep the list usable with tens of demos.
+     ===================================================================== */
+  let demoFilter = store.get("dl.demoFilter", "all");
+  function buildDemosPage() {
+    demosBuilt = true;
+    $("#b-demos").innerHTML = `<div class="listbar">
+        <label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          <input type="search" id="demos-q" placeholder="Find a demo by name or story" aria-label="Find a demo" autocomplete="off"></label>
+        <div class="seg seg-sm" role="group" aria-label="Show" id="demos-filter">
+          <button type="button" data-f="all">All</button><button type="button" data-f="on">On</button><button type="button" data-f="off">Off</button></div>
+        <small class="muted" id="demos-count"></small></div>
+      <div class="dcards" id="demo-cards"></div>`;
+    $("#demos-q").addEventListener("input", updateDemosPage);
+    $$("#demos-filter [data-f]").forEach((b) => b.addEventListener("click", () => { demoFilter = b.dataset.f; store.set("dl.demoFilter", demoFilter); updateDemosPage(); }));
+  }
+  function updateDemosPage() {
+    const box = $("#demo-cards"); if (!box) return;
+    const e = env(), t = $("#demos-q").value.trim().toLowerCase();
+    const all = (CAT?.manifests || []).filter((m) => DEMO_NAME[m.id]);
+    $("#nav-demos-n").textContent = all.length || "";
+    $$("#demos-filter [data-f]").forEach((b) => { b.setAttribute("aria-pressed", String(b.dataset.f === demoFilter)); b.textContent = { all: "All", on: `On in ${envName}`, off: "Off" }[b.dataset.f]; });
+    const list = all.filter((m) => {
+      if (t && !`${m.name} ${m.short || ""} ${m.tagline || ""}`.toLowerCase().includes(t)) return false;
+      const on = !!m.base || !!e?.demos?.[m.id]?.on;
+      return demoFilter === "all" || (demoFilter === "on" ? on : !on);
+    });
+    $("#demos-count").textContent = list.length === all.length ? `${all.length} demo${all.length === 1 ? "" : "s"}` : `${list.length} of ${all.length}`;
+    const html = list.length ? list.map((m) => demoCard(m, e)).join("") : `<p class="empty">No demo matches. Clear the search or choose All.</p>`;
+    if (box.dataset.h !== html) { box.innerHTML = html; box.dataset.h = html; }
+  }
+  function demoCard(m, e) {
+    const [cls, w, detail] = isNoGw() ? ["", "—", "no-gateway is selected"] : appState(m, e);
+    const vs = e ? vsOfApp(m.id, e) : null, nTests = (m.tests || []).length + (m.blazemeter?.tests || []).length + (m.perfecto ? 1 : 0);
+    const facts = [m.base ? "Base demo" : "", vs?.length ? `${vs.length} virtual part${vs.length > 1 ? "s" : ""}` : vs ? "All parts local" : "", (m.virtualServices || []).length ? `${m.virtualServices.length} virtual service${m.virtualServices.length > 1 ? "s" : ""}` : "", nTests ? `${nTests} test${nTests > 1 ? "s" : ""}` : ""].filter(Boolean);
+    return `<a class="dcard${m.id === demo ? " cur" : ""}" href="${demoHref(m.id)}">
+      <div class="dcard-top">${avatar(m.id)}<div class="dcard-name"><b>${esc(m.name)}</b>${m.id === demo ? `<small>Selected</small>` : ""}</div>
+        <span class="state ${cls}" title="${esc(detail)}">${esc(w)}</span></div>
+      <p>${esc(m.tagline || "")}</p>
+      <div class="dcard-facts">${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div></a>`;
+  }
+
+  /* =====================================================================
+     Overview (one demo): its stack in the selected environment (the panel of its plug-in), its parts at a glance,
+     its recent jobs, and its links.
+     ===================================================================== */
+  function buildOverview() {
+    const m = manifest(); if (!m) return;
+    $("#ov-resources").innerHTML = `<div class="panel-head"><div><h2 id="ov-resources-h">Links</h2><p class="sub">The places where the tests, the reports and the code of ${esc(m.name)} live.</p></div></div>
+      <div class="rtiles" id="ov-rtiles"></div>`;
+    const res = resources(m);
+    $("#ov-rtiles").innerHTML = res.length ? RES_GROUPS.filter((g) => res.some((r) => r.group === g)).map((g) => `<div class="rgrp"><span class="eyebrow">${esc(g)}</span>
+      ${res.filter((r) => r.group === g).map((r) => `<a class="rtile ${RES_TONE[g] || ""}" href="${esc(r.url)}" target="_blank" rel="noopener"><i></i><span><b>${esc(r.label)}</b><small>${esc(r.sub || hostOf(r.url))}</small></span></a>`).join("")}</div>`).join("")
+      : `<p class="note">No links yet. Add <code>blazemeter.project</code>, <code>perfecto.autonomous</code> or <code>links</code> to the demo.json of ${esc(m.name)}.</p>`;
+  }
+  function updateOverview() {
+    const m = manifest(); if (!m || !$("#ov-services")) return;
+    const e = env(), on = !!m.base || !!e?.demos?.[m.id]?.on, vs = e ? vsOfApp(m.id, e) : null;
+    const nSeams = (m.env?.seams || []).length;
+    const svc = isNoGw() ? `<p class="note">no-gateway is selected: it is not an environment. Select an environment at the top of the page.</p>`
+      : !e ? `<p class="note">No environment yet.</p>`
+      : !on ? `<p class="note">The ${esc(m.name)} stack is off in ${esc(envName)}. Turn it on above.</p>`
+      : `<ul class="glance">${(vs || []).length ? vs.map((x) => `<li><span>${esc(x)}</span><span class="state sv">Virtual</span></li>`).join("") : `<li><span>Every part</span><span class="state ok">Local</span></li>`}</ul>`;
+    const sh = `<div class="panel-head"><div><h2 id="ov-services-h">Services in <span class="mono">${esc(isNoGw() ? "no-gateway" : envName)}</span></h2>
+        <p class="sub">${nSeams || (vs || []).length ? "For each part: a local service, or a BlazeMeter virtual service." : "The local services of the stack."}</p></div>
+        <a class="btn sm" href="${demoHref(demo, "services")}">Change<span aria-hidden="true"> ›</span></a></div>${svc}`;
+    if ($("#ov-services").dataset.h !== sh) { $("#ov-services").innerHTML = sh; $("#ov-services").dataset.h = sh; }
+    const jobs = (ST?.jobs || []).filter((j) => jobDemo(j) === demo).slice(0, 4);
+    const ah = `<div class="panel-head"><div><h2 id="ov-activity-h">Recent activity</h2><p class="sub">The last jobs of ${esc(m.name)} in this session.</p></div>
+        <a class="btn sm" href="${demoHref(demo, "tests")}">Run a test<span aria-hidden="true"> ›</span></a></div>
+      ${jobs.length ? `<div class="jobs mini">${jobs.map(jobHtml).join("")}</div><a class="more" href="${demoHref(demo, "activity")}">All activity of ${esc(m.short || m.name)} ›</a>` : `<p class="note">Nothing has run yet.</p>`}`;
+    if ($("#ov-activity").dataset.h !== ah) { $("#ov-activity").innerHTML = ah; $("#ov-activity").dataset.h = ah; }
+    const hint = isNoGw() || !on ? "" : plug()?.hint ? plug().hint() : "";
+    $("#stack-lead").textContent = `${m.tagline ? m.tagline + "." : ""}${hint ? " " + hint : ""}`;
   }
 
   /* =====================================================================
      Environments (all demos): the list, then the selected environment. Only what the whole environment shares is here:
      start and stop, its demo stacks, the public URL, the reset of the test data, the containers.
-     The settings of one demo stack are on its Stack page.
+     The settings of one demo stack are on the pages of that demo (Overview, Services).
      ===================================================================== */
   const ENV_LIST = `<section class="panel flush">
       <div class="toolbar"><div><h2>Your environments</h2><small>Select one to work with. The diagram and every admin page then show it. Selecting does not start or change it.</small></div></div>
-      <div class="tbl-wrap"><table class="tbl envtbl"><thead><tr><th>Environment</th><th>State</th><th>Demo stacks</th><th>Perfecto devices and BlazeMeter cloud</th></tr></thead>
+      <div class="tbl-wrap"><table class="tbl envtbl"><thead><tr><th>Environment</th><th>State</th><th>Demos on</th><th>Perfecto devices and BlazeMeter cloud</th></tr></thead>
       <tbody id="env-rows"></tbody></table></div></section>`;
   /** The apps that run in an environment: the base app always, every other app when it is on. */
   const appsOn = (e) => (CAT?.manifests || []).filter((m) => m.base || e?.demos?.[m.id]?.on);
@@ -414,10 +663,12 @@
       const p = partOwner(), vs = vsOfApp(null, e) || [];
       return `<span class="muted">${esc(p?.partApps?.(e) || e.part)}</span>${vs.length ? `<div class="appchips">${vs.map((x) => `<span class="appchip sv">${esc(x)}</span>`).join("")}</div>` : ""}`;
     }
-    return `<div class="appchips">${appsOn(e).map((m) => {
+    // At most 4 chips: with tens of demos, the rest is a count. The Environments page lists every demo of the selected one.
+    const on = appsOn(e), MAX = 4;
+    return `<div class="appchips">${on.slice(0, MAX).map((m) => {
       const vs = vsOfApp(m.id, e) || [];
-      return `<span class="appchip${vs.length ? " sv" : ""}" title="${esc(vs.length ? `${m.name}. Virtual: ${vs.join(", ")}` : `${m.name}. Every part is real.`)}">${esc(m.short || m.name)}${vs.length ? `<small>${vs.length} virtual</small>` : ""}</span>`;
-    }).join("")}</div>`;
+      return `<span class="appchip${vs.length ? " sv" : ""}" title="${esc(vs.length ? `${m.name}. Virtual: ${vs.join(", ")}` : `${m.name}. Every part is local.`)}">${esc(m.short || m.name)}${vs.length ? `<small>${vs.length} virtual</small>` : ""}</span>`;
+    }).join("")}${on.length > MAX ? `<span class="appchip more" title="${esc(on.slice(MAX).map((m) => m.name).join(", "))}">+${on.length - MAX} more</span>` : ""}</div>`;
   }
   /** One row of the environment list. */
   function envRow(e) {
@@ -480,8 +731,8 @@
     const vs = allVirtual(e);
     const apps = appsIn(e).join(", ");
     const [, rt] = reach(e);
-    return `${e.name} runs ${apps} on this machine, with its own test data. `
-      + (vs.length ? `Virtual services in use: ${vs.join(", ")}. ` : "No virtual services: your tests talk to the real parts. ")
+    return `${e.name} runs ${appsIn(e).length > 4 ? `${appsIn(e).length} demos` : apps} on this machine, with its own test data. `
+      + (vs.length > 4 ? `${vs.length} parts use virtual services: see the table below. ` : vs.length ? `Virtual services in use: ${vs.join(", ")}. ` : "No virtual services: your tests talk to the local parts. ")
       + (rt.startsWith("Yes") ? "Perfecto devices and BlazeMeter cloud engines can reach it." : e.secrets === "dev" ? "It uses demo passwords, so Perfecto devices and BlazeMeter cloud engines cannot reach it. Use it for tests on this machine and BlazeMeter tests on the private location." : "Open its public URL below so that Perfecto devices and BlazeMeter cloud engines can reach it.");
   }
   function buildEnvPage() {
@@ -498,8 +749,8 @@
       <dl class="facts" id="env-facts"></dl>
     </section>
     <section class="panel flush">
-      <div class="toolbar"><div><h2>Demo stacks in this environment</h2><small>Each demo has its own stack: its local services and its virtual services. Select a stack to change it.</small></div></div>
-      <div id="env-apps"></div>
+      <div class="toolbar"><div><h2>Demos in this environment</h2><small>Each demo has its own stack here: its local services and its virtual services. Open a demo to change its stack.</small></div></div>
+      <div class="tbl-wrap"><table class="tbl dtbl"><thead><tr><th>Demo</th><th>Stack</th><th>Virtual parts</th><th><span class="sr">Open</span></th></tr></thead><tbody id="env-apps"></tbody></table></div>
     </section>
     <section class="panel">
       <div class="panel-head"><div><h2>Access for Perfecto and BlazeMeter cloud</h2><p class="sub">Perfecto devices and BlazeMeter cloud engines are not on this machine. A public URL lets them reach every demo in this environment. BlazeMeter tests on the private location do not need it.</p></div>
@@ -522,7 +773,6 @@
     $("#tun-open").onclick = () => act("env.expose", { env: envName });
     $("#tun-close").onclick = () => act("env.expose", { env: envName, stop: true }, { confirm: ["Close the public URL?", "Perfecto devices and BlazeMeter cloud engines can no longer reach this environment. The next public URL gets a new host name, so update the Perfecto scenarios that use it.", "Close"] });
     $("#tun-copy").onclick = async () => { const u = env()?.tunnel?.url; if (!u) return; try { await navigator.clipboard.writeText(u); toast("Copied the public URL."); } catch (err) { toast(u); } };
-    $("#env-apps").addEventListener("click", (ev) => { const x = ev.target.closest("[data-open-app]"); if (!x) return; selectDemo(x.dataset.openApp); location.hash = "#/admin/stack"; });
   }
   const fact = (dt, dd, cls = "") => `<div><dt>${esc(dt)}</dt><dd class="${cls}">${dd}</dd></div>`;
   /** The state of one app in an environment: [class, word, detail]. */
@@ -531,21 +781,18 @@
     const busy = runningJob((j) => j.kind?.env === e?.name && j.kind?.type === "env" && (j.kind?.demo === m.id || !j.kind?.demo));
     if (busy) return ["warn busy", "Changing…", busy.label];
     if (m.base) return up ? (e.health === 200 ? ["ok", "On", "The base demo. Its stack is always on."] : ["warn", "Starting", "The base demo. Its stack is always on."]) : ["", "Stopped", "The base demo. Its stack starts with the environment."];
-    if (!d.on) return ["", "Off", "Turn it on on its Stack page."];
+    if (!d.on) return ["", "Off", "Turn it on on its Overview page."];
     if (!up) return ["", "Stopped", "On. It starts with the environment."];
     const ok = !m.env?.health || d.health === 200;
     return ok ? ["ok", "On", "Runs on the shared platform."] : ["warn", "Starting", "Its API does not answer yet."];
   }
-  /** One row of "Demo stacks in this environment". */
+  /** One row of "Demos in this environment". */
   function appRow(m, e) {
     const [cls, w, detail] = appState(m, e), vs = vsOfApp(m.id, e);
-    const vsHtml = vs === null ? "" : vs.length ? vs.map((x) => `<span class="appchip sv">${esc(x)}</span>`).join("") : `<span class="muted">No virtual services · every part is real</span>`;
-    const cur = m.id === demo;
-    return `<div class="trow approw${cur ? " cur" : ""}"><div>
-        <div class="title-row"><b>${esc(m.name)} stack</b><span class="state ${cls}">${esc(w)}</span>${cur ? `<span class="showing">Selected demo</span>` : ""}</div>
-        <span class="desc">${esc(m.tagline || "")} · ${esc(detail)}</span>
-        ${vsHtml ? `<div class="appchips">${vsHtml}</div>` : ""}</div>
-      <div class="t-side"><button class="btn sm" type="button" data-open-app="${esc(m.id)}">Open stack<span aria-hidden="true"> ›</span></button></div></div>`;
+    const vsHtml = vs === null ? `<span class="muted">—</span>` : vs.length ? `<div class="appchips">${vs.map((x) => `<span class="appchip sv">${esc(x)}</span>`).join("")}</div>` : `<span class="muted">None</span>`;
+    return `<tr${m.id === demo ? ` class="cur"` : ""}><td><a class="dlink" href="${demoHref(m.id)}">${avatar(m.id)}<span><b>${esc(m.name)}</b><small>${esc(detail)}</small></span></a></td>
+      <td><span class="state ${cls}">${esc(w)}</span></td><td>${vsHtml}</td>
+      <td class="acts"><a class="btn sm" href="${demoHref(m.id)}">Open<span aria-hidden="true"> ›</span></a></td></tr>`;
   }
   function updateEnvPage() {
     if (isNoGw()) { partOwner()?.updatePartEnvPage(); return; }
@@ -558,7 +805,7 @@
     $("#env-sub").textContent = !e ? "This environment has no state file. Start it once from the command line: platform/bin/env up." : busy ? busy.label + " · " + (busy.last || "starting…") : up ? `Gateway on localhost:${e.port}.` : "Start it to run the apps and their test data on this machine.";
     const total = e?.total || 14;
     const vsN = e ? allVirtual(e).length : 0;
-    $("#env-facts").innerHTML = e ? fact("Demo stacks", esc(appsIn(e).join(" + ")))
+    $("#env-facts").innerHTML = e ? fact("Demos on", esc(appsIn(e).length > 3 ? `${appsIn(e).length} of ${(CAT?.manifests || []).length}` : appsIn(e).join(" + ")))
       + fact("Health", e.health === 200 && e.running === total ? "All running" : up ? `${e.running} of ${total} running` : "Stopped", e.health === 200 && e.running === total ? "ok" : up ? "warn" : "")
       + fact("Virtual services", vsN ? `${vsN} in use` : "None", vsN ? "sv" : "")
       + fact("Perfecto and cloud access", e.tunnel.running ? "Open" : "Closed", e.tunnel.running ? "ok" : "")
@@ -567,7 +814,7 @@
     ["#env-up", "#env-down", "#env-reset", "#tun-open", "#tun-close"].forEach((x) => { $(x).disabled = !!busy || !e; });
     $("#env-reset").disabled = !!busy || !up;
     $("#env-sum").textContent = e ? envSummary(e) : "";
-    const apps = e ? (CAT?.manifests || []).map((m) => appRow(m, e)).join("") : `<p class="empty">No environment.</p>`;
+    const apps = e ? (CAT?.manifests || []).filter((m) => DEMO_NAME[m.id]).map((m) => appRow(m, e)).join("") : `<tr><td colspan="4" class="muted">No environment.</td></tr>`;
     if ($("#env-apps").dataset.h !== apps) { $("#env-apps").innerHTML = apps; $("#env-apps").dataset.h = apps; }
     const r = e ? runsHtml(e) : { html: "", count: "" };
     if ($("#runs").dataset.h !== r.html) { $("#runs").innerHTML = r.html; $("#runs").dataset.h = r.html; }
@@ -583,29 +830,31 @@
   }
 
   /* =====================================================================
-     Overview (one app): how the selected app runs in the selected environment. The panel of its plug-in
-     (buildEnvPanel / updateEnvPanel): on or off, its API, its seams, its demo accounts, and what is special to it.
+     The stack panel at the top of the Overview of one demo: how the selected demo runs in the selected environment.
+     The panel of its plug-in (buildEnvPanel / updateEnvPanel): on or off, its API, its parts, its demo accounts.
+     What the plug-in adds after its panel (Perfectum: the Demo Apps on this Mac) goes to the page Apps.
      ===================================================================== */
   function buildAppPage() {
-    const b = $("#b-app"), m = (CAT?.manifests || []).find((x) => x.id === demo), p = plug();
-    if (!m) { b.innerHTML = ""; return; }
-    $("#stack-lead").textContent = `${m.tagline ? m.tagline + ". " : ""}The back end of ${m.name} in ${isNoGw() ? "no-gateway" : envName}: its local services and, for each part, a local service or a BlazeMeter virtual service. Nothing on this page changes another demo.`;
+    const b = $("#b-app"), m = manifest(), p = plug();
     $("#b-stack-extra").innerHTML = "";
+    hasApps = false;
+    if (!m) { b.innerHTML = ""; return; }
+    $("#services-lead").textContent = `For each part of the ${m.name} stack in ${isNoGw() ? "no-gateway" : envName}: a local service on this machine, or a BlazeMeter virtual service. Nothing on this page changes another demo.`;
     if (isNoGw()) {
       b.innerHTML = `<section class="panel"><div class="panel-head"><div><h2>Isolated setup: no-gateway</h2><p class="sub">no-gateway runs only Care Console 2.0, with BlazeMeter virtual services in place of the API. It is not an environment, so it has no stack. Start and stop it on Isolated services.</p></div>
-        <a class="btn" href="#/admin/parts">Isolated services</a></div></section>`;
+        <a class="btn" href="${demoHref(demo, "parts")}">Isolated services</a></div></section>`;
       return;
     }
     const head = m.base ? `<section class="panel" id="app-base">
-        <div class="panel-head"><div><div class="title-row"><h2>${esc(m.name)} stack in <span class="mono">${esc(envName)}</span></h2><span class="state" id="app-base-badge"></span></div>
-          <p class="sub">Always on: ${esc(m.name)} is the base demo, so every environment runs its stack. It starts and stops with the environment, on Environments.</p></div>
-          <a class="btn" href="#/admin/environment">Environments</a></div>
+        <div class="panel-head"><div><div class="title-row"><h2>Stack in <span class="mono">${esc(envName)}</span></h2><span class="state" id="app-base-badge"></span></div>
+          <p class="sub">Always on: ${esc(m.name)} is the base demo, so every environment runs its stack. It starts and stops with the environment.</p></div>
+          <a class="btn" href="#/admin/environment">Environments<span aria-hidden="true"> ›</span></a></div>
         <div class="links" id="app-base-links"></div></section>` : "";
     b.innerHTML = head + `<section class="panel" id="slot-${esc(m.id)}"></section>`;
     p?.buildEnvPanel($("#slot-" + m.id));
-    // What a demo adds after its panel (Perfectum: the Demo Apps on this Mac) goes below the parts of the stack.
     const slot = $("#slot-" + m.id);
     while (slot.nextElementSibling) $("#b-stack-extra").append(slot.nextElementSibling);
+    hasApps = $("#b-stack-extra").children.length > 0;
   }
   function updateAppPage() {
     if (isNoGw()) return;
@@ -635,7 +884,7 @@
     setupBuilt = true;
     $("#b-setup").innerHTML = `<section class="panel flush"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tool or key</th><th>State</th><th>What it is for</th><th>Where it comes from</th></tr></thead>
       <tbody id="setup-rows"></tbody></table></div></section>
-      <p class="note">The folders of the demos and the settings of one demo (for example the folders of the Perfectum Demo Apps) are in control.local.properties in the Demo Control folder. A missing setting of one demo shows on the Stack page of that demo.</p>`;
+      <p class="note">The folders of the demos and the settings of one demo (for example the folders of the Perfectum Demo Apps) are in control.local.properties in the Demo Control folder. A missing setting of one demo shows on the pages of that demo.</p>`;
   }
   function updateSetupPage() {
     const rows = $("#setup-rows"); if (!rows) return;
@@ -666,7 +915,7 @@
   function updateAdmin() {
     if (!CAT) return;
     if (builtFor !== demo + ":" + envName) buildAdmin();
-    updateEnvList(); updateEnvPage(); updateSetupPage(); updateAppPage();
+    updateEnvList(); updateEnvPage(); updateSetupPage(); updateDemosPage(); updateAppPage(); updateOverview();
     plug()?.updateAdmin();
   }
 
@@ -703,29 +952,33 @@
         maps[m.id].setSummary(store.get("dl.level", "detail") === "high");
         DEMO_NAME[m.id] = m.name;
         PLUG[m.id] = make({ ...CTX, map: maps[m.id], manifest: m, plugin: () => ST?.plugins?.[m.id], current: () => demo });
-        for (const seg of $$(".app-seg")) {
-          const b = document.createElement("button");
-          b.type = "button"; b.dataset.demo = m.id; b.setAttribute("aria-pressed", "false");
-          if (seg.closest(".appbox")) b.innerHTML = `<i class="appdot"></i><span>${esc(m.name)}</span><small class="appst"></small>`;
-          else b.textContent = m.name;
-          b.addEventListener("click", () => { selectDemo(m.id); if (b.closest(".menu")) closeMenu(); });
-          seg.append(b);
-        }
       } catch (e) { console.warn(`Demo ${m.id}: ${e.message}`); }
     }
   }
   function showMap() { for (const [k, s] of Object.entries(SVGS)) s.classList.toggle("on", k === demo); }
 
   /* ---------- activity and the log drawer ---------- */
+  /** The demo of a job. A job of a plug-in action has no demo: it belongs to the base demo, unless it changes the whole
+   * environment (start, stop, reset, public URL): then it belongs to no demo. */
+  const jobDemo = (j) => j.kind?.demo || (["env", "tunnel"].includes(j.kind?.type) ? "" : baseDemo());
+  const jobHtml = (j) => `<button class="job ${j.status}" type="button" data-job="${j.id}"><i></i><span>${esc(j.label)}</span><span class="st">${esc(j.status)}</span><small>${j.status === "running" ? dur(j) : ago(j.ended || j.started) + " ago"}</small></button>`;
+  function setHtml(el, html) { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; } }
   function renderJobs() {
     const jobs = ST?.jobs || [];
-    $("#jobs").innerHTML = jobs.length ? jobs.map((j) => `<button class="job ${j.status}" type="button" data-job="${j.id}"><i></i><span>${esc(j.label)}</span><span class="st">${esc(j.status)}</span><small>${j.status === "running" ? dur(j) : ago(j.ended || j.started) + " ago"}</small></button>`).join("")
-      : `<span class="empty">Nothing has run yet. Start a test on the <a href="#/admin/tests">Tests</a> page.</span>`;
-    $$("#jobs [data-job]").forEach((b) => b.addEventListener("click", () => openJob(b.dataset.job)));
-    const n = jobs.filter((j) => j.status === "running").length;
-    $("#nav-run").hidden = !n;
-    $("#nav-run").textContent = n ? `${n} running` : "";
+    const f = $("#jobs-filter"), ids = (CAT?.manifests || []).filter((m) => DEMO_NAME[m.id]);
+    const opts = `<option value="">All demos</option><option value="-">The whole environment</option>` + ids.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
+    if (f.dataset.h !== opts) { const v = f.value; f.innerHTML = opts; f.dataset.h = opts; f.value = v; }
+    const show = jobs.filter((j) => !f.value || (f.value === "-" ? !jobDemo(j) : jobDemo(j) === f.value));
+    $("#jobs-count").textContent = jobs.length ? `${show.length === jobs.length ? jobs.length : `${show.length} of ${jobs.length}`} job${jobs.length === 1 ? "" : "s"}` : "";
+    setHtml($("#jobs"), show.length ? show.map(jobHtml).join("") : `<span class="empty">${jobs.length ? "No job of this demo yet." : "Nothing has run yet. Open a demo and start a test on its Tests page."}</span>`);
+    const mine = jobs.filter((j) => jobDemo(j) === demo);
+    setHtml($("#demo-jobs"), mine.length ? mine.map(jobHtml).join("") : `<span class="empty">Nothing of ${esc(DEMO_NAME[demo] || "this demo")} has run yet. Start a test on its <a href="${demoHref(demo, "tests")}">Tests</a> page.</span>`);
+    const n = jobs.filter((j) => j.status === "running").length, dn = mine.filter((j) => j.status === "running").length;
+    $("#nav-run").hidden = !n; $("#nav-run").textContent = n ? `${n} running` : "";
+    $("#nav-drun").hidden = !dn; $("#nav-drun").textContent = dn ? `${dn} running` : "";
   }
+  $("#jobs-filter").addEventListener("change", renderJobs);
+  for (const id of ["#jobs", "#demo-jobs", "#ov-activity"]) $(id).addEventListener("click", (ev) => { const b = ev.target.closest("[data-job]"); if (b) openJob(b.dataset.job); });
   let drawerJob = null, drawerFrom = 0, drawerTimer = null;
   function openJob(id) {
     drawerJob = id; drawerFrom = 0; $("#drawer-log").textContent = ""; $("#drawer").hidden = false;
@@ -819,16 +1072,12 @@
   }
   async function boot() {
     document.body.dataset.demo = demo;
-    $$(".app-seg [data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.demo === demo)));
-    $("#brand-name").textContent = DEMO_NAME[demo];
-    $("#side-brand").textContent = DEMO_NAME[demo];
     renderShows();
     route();
     try { CAT = await getJSON("/api/catalog"); } catch (e) { $("#ticker").textContent = "The control server does not answer. Start it with bin/control."; setTimeout(boot, 3000); return; }
     await loadPlugins();
     if (!DEMO_NAME[demo]) demo = Object.keys(DEMO_NAME)[0];
-    document.body.dataset.demo = demo; $("#brand-name").textContent = DEMO_NAME[demo] || ""; $("#side-brand").textContent = DEMO_NAME[demo] || ""; renderShows(); renderScope(); route();
-    $$(".app-seg [data-demo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.demo === demo)));
+    document.body.dataset.demo = demo; $("#brand-name").textContent = DEMO_NAME[demo] || ""; renderShows(); renderScope(); renderMenu(); route();
     showMap();
     await poll();
     loadVS(false);

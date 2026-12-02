@@ -16,7 +16,10 @@ The words that Demo Control, its page and its docs use. One word has one meaning
 | **Isolated service** | One part of a demo that runs alone, outside the environments, with virtual services for everything that it calls (`env isolate`). no-gateway is the isolated setup of DriveLink in which the front ends call the virtual services directly. | An environment. |
 | **Test** | A command or a suite in the `tests` of a manifest, or a BlazeMeter, Perfecto, API Monitoring or GitHub test that the Tests page links to. | — |
 | **Reset** | A command that brings the data of a demo back to its seed data (`resets` of a manifest). **Reset test data** on the Environments page resets the whole environment. | — |
-| **Job** | One run of an action from the page. The Activity page lists the jobs. | — |
+| **Job** | One run of an action from the page. The Activity pages list the jobs: every job on the workspace page, the jobs of one demo on its own page. | — |
+| **Workspace page** | A page of the admin console for every demo: Demos, Environments, Tools and keys, Activity. | — |
+| **Demo page** | A page of the admin console for the selected demo only: Overview, Apps, Services, Tests, Isolated services, Activity. The **Services** page shows the parts of the stack of the demo, each local or virtual. | "Stack page". The stack is shown on the Overview (on or off) and on Services (its parts). |
+| **Link of a demo** | An address outside Demo Control where the tests, the reports or the code of one demo live: its BlazeMeter project, its Autonomous Testing app, Smart Reporting, GitHub. From the manifest (`blazemeter.project`, `perfecto.autonomous`, `links`). | — |
 
 ## Environment names
 
