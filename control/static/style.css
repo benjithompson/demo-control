@@ -287,16 +287,26 @@ svg.map { display: block; width: 100%; height: 100%; min-height: 0; }
 .sidebar .brand { padding: 2px 6px; }
 .back { display: inline-flex; align-items: center; gap: 6px; padding: 6px; border-radius: 8px; color: var(--muted); font-size: 13px; }
 .back:hover { color: var(--ink); background: var(--surface-2); text-decoration: none; }
-/* Sidebar: the environment (parent), then the app inside it. */
-.ctxbox { display: grid; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
-.ctx-env { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; padding: 12px; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+/* Sidebar: two scopes. "All apps" (the environment and what every app shares), then the box of the selected app. */
+.navgroup { display: grid; gap: 8px; }
+.navgroup-label { padding: 0 6px; }
+.ctx-env { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; padding: 11px 12px; color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .ctx-env:hover { background: var(--surface-2); text-decoration: none; }
 .ctx-env .eyebrow { grid-column: 1; }
 .ctx-name { grid-column: 1; font-family: var(--f-mono); font-size: 14px; font-weight: 600; }
 .ctx-env .env-state { grid-column: 1; }
 .ctx-change { grid-column: 2; grid-row: 1 / span 3; align-self: center; font-size: 12.5px; color: var(--muted); }
 .ctx-change::after { content: " ›"; }
-.ctx-app { display: grid; gap: 7px; padding: 12px; }
+.appbox { padding: 12px 8px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.appbox > .seg, .appbox > .hint { margin-inline: 4px; }
+.appbox .seg.app-seg { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
+.appbox .seg.app-seg button { display: flex; align-items: center; gap: 8px; text-align: left; padding: 0 10px; }
+.appbox .app-seg button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.appbox .app-seg button small { margin-left: auto; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.appdot { width: 7px; height: 7px; border-radius: 50%; background: var(--edge); flex: none; }
+.appdot.ok { background: var(--ok); } .appdot.warn { background: var(--warn); }
+.appbox .sidenav a:hover, .appbox .sidenav a[aria-current="page"] { background: var(--surface); }
+.appbox .sidenav a[aria-current="page"] { box-shadow: var(--shadow); }
 .seg.seg-sm { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .seg.seg-sm button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seg.seg-sm button { height: 28px; padding: 0 8px; font-size: 12.5px; }
@@ -310,6 +320,7 @@ svg.map { display: block; width: 100%; height: 100%; min-height: 0; }
 .sidenav a[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
 .sidenav a[aria-current="page"] svg { color: var(--hi); }
 .badge { margin-left: auto; font-size: 11px; font-weight: 600; background: var(--hi); color: #fff; border-radius: 99px; padding: 1px 8px; }
+.badge.warn { background: var(--warn); }
 .side-foot { margin-top: auto; display: grid; gap: 6px; padding: 0 6px; }
 .side-links { display: grid; gap: 2px; }
 .side-links a { display: flex; justify-content: space-between; padding: 4px 0; color: var(--muted); font-size: 13px; }
@@ -318,8 +329,11 @@ svg.map { display: block; width: 100%; height: 100%; min-height: 0; }
 .admin-main { min-width: 0; padding: 32px max(24px, env(safe-area-inset-right, 0px)) 64px 40px; }
 .page { display: none; max-width: 980px; }
 body[data-page="environment"] #p-environment, body[data-page="routing"] #p-routing, body[data-page="tests"] #p-tests,
-body[data-page="virtual-services"] #p-virtual-services, body[data-page="parts"] #p-parts, body[data-page="activity"] #p-activity { display: block; }
+body[data-page="virtual-services"] #p-virtual-services, body[data-page="parts"] #p-parts, body[data-page="activity"] #p-activity,
+body[data-page="setup"] #p-setup, body[data-page="stack"] #p-stack { display: block; }
 .page-head { margin-bottom: 20px; }
+.page-head .scope { display: block; margin-bottom: 4px; }
+.page-head .scope.app-scope { color: var(--hi); }
 .page-head h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.2; margin: 0 0 4px; }
 .page-head p { margin: 0; color: var(--muted); max-width: 68ch; }
 .page-body { display: grid; gap: 16px; }
@@ -366,6 +380,14 @@ body[data-page="virtual-services"] #p-virtual-services, body[data-page="parts"] 
 .envtbl tr.pick:hover td { background: var(--surface-2); }
 .envtbl tr.pick:focus-visible { outline: 2px solid var(--hi); outline-offset: -2px; }
 .envtbl tr.off td { opacity: .55; }
+/* The apps of an environment: one chip each, pink when a virtual service replaces a part of it. */
+.appchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+td > .appchips:first-child { margin-top: 0; }
+.appchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.appchip small { font-size: 11px; font-weight: 500; opacity: .85; }
+.appchip.sv { color: var(--sv); background: color-mix(in srgb, var(--sv) 11%, var(--surface)); }
+.approw.cur { box-shadow: inset 3px 0 0 var(--hi); }
+.approw .desc { margin-top: 2px; }
 .showing { font-family: var(--f-ui); font-size: 11px; font-weight: 600; color: var(--ok); margin-left: 4px; }
 .env-sum { margin: 0 0 14px; font-size: 14px; line-height: 1.55; max-width: 75ch; }
 .runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
