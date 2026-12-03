@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import bzm_sv
+import demo_contract
 import vs_gate
 
 BIN = Path(__file__).resolve().parent
@@ -100,7 +101,7 @@ def manifests() -> list[dict]:
             continue
         seen.add(m["id"])
         m["_dir"] = d.resolve()
-        out.append(m)
+        out.append(demo_contract.expand(m))  # the standard sections become commands of its tests
     return sorted(out, key=lambda m: (m.get("order", 99), m["id"]))
 
 
@@ -860,7 +861,7 @@ def commands(m: dict) -> dict[str, dict]:
     return {c["key"]: c for part in ("tests", "resets", "commands") for c in m.get(part, [])}
 
 
-PLACEHOLDER = re.compile(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey|python|secretsDir|vs|secret|local|file|json|partPort|param)(\?)?(?::([\w.#-]+))?\}")
+PLACEHOLDER = re.compile(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey|python|control|secretsDir|vs|secret|local|file|json|partPort|param)(\?)?(?::([\w.#-]+))?\}")
 
 
 class _Missing(Exception):
@@ -874,6 +875,7 @@ def fill_cmd(text: str, env: Env | None, params: dict, m: dict) -> str:
       {publicUrl}                                      the public URL of the environment, while its tunnel is open
                                                        (env expose)
       {python}, {secretsDir}                           this Python; the folder of the key files (SECRETS_DIR)
+      {control}                                        the folder of Demo Control (its ci/ runners)
       {vs:<key>}                                       the endpoint of a virtual service (its urlSecret in the secrets
                                                        file of the demo that has the virtual service)
       {secret:<KEY>}                                   a key of the secrets file of the demo of the command
@@ -893,6 +895,8 @@ def fill_cmd(text: str, env: Env | None, params: dict, m: dict) -> str:
             return params[key]
         if name == "python":
             return sys.executable
+        if name == "control":
+            return str(ROOT)
         if name == "secretsDir":
             return str(SECRETS_DIR)
         if name in ("gateway", "gatewayPort", "env", "testDataKey", "publicUrl"):
@@ -985,7 +989,7 @@ def cmd_run(args: list[str]):
     cwd = Path(fill_cmd(t.get("cwd", "."), env, params, m))
     cwd = cwd if cwd.is_absolute() else mpath(m, str(cwd))
     # The command line as written in the manifest: the filled values can hold a key or an endpoint.
-    shown = [re.sub(r"\{param:([\w-]+)\}", lambda x: params.get(x.group(1), x.group(0)), a).replace("{python}", "python3") for a in t["run"]]
+    shown = [re.sub(r"\{param:([\w-]+)\}", lambda x: params.get(x.group(1), x.group(0)), a).replace("{python}", "python3").replace("{control}/", "") for a in t["run"]]
     say(f"$ {' '.join(shown)}" + (f"   (in {m['id']}/{t['cwd']})" if t.get("cwd") and not t["cwd"].startswith(("{", "..")) else ""))
     if DRY:
         return
@@ -1007,6 +1011,35 @@ def cmd_run_list(demo: str):
     for k, t in commands(m).items():
         opts = " ".join(f"--{p['key']} {'|'.join(option_values(p)) or 'VALUE'}" for p in t.get("params", []))
         say(f"{k:<20} {t.get('title', '')}" + (f"   [{opts}]" if opts else "") + (f"   needs {t['needs']}" if t.get("needs") else ""))
+
+
+def cmd_check(args: list[str]) -> bool:
+    """bin/env check [ID|FOLDER ...]: the errors and warnings of the manifests against the contract (AGENTS.md).
+    No argument: every demo of DEMO_DIRS. A folder: its demo.json, also when DEMO_DIRS does not list it."""
+    raw = []
+    for x in args or [str(m["_dir"]) for m in MANIFESTS]:
+        d = Path(x).expanduser()
+        if not (d / "demo.json").is_file():
+            d = demo_of(x)["_dir"]
+        try:
+            m = json.loads((d / "demo.json").read_text())
+        except (OSError, ValueError) as e:
+            die(f"{d}/demo.json is not read: {e}")
+        m["_dir"] = d.resolve()
+        raw.append(m)
+    known = [{k: v for k, v in m.items()} for m in MANIFESTS]
+    ok = True
+    for m in raw:
+        others = [x for x in known if x["id"] != m.get("id")] + [x for x in raw if x is not m and x.get("id") not in {k["id"] for k in known}]
+        errs, warns = demo_contract.check(m, [m, *others])
+        ok = ok and not errs
+        say(f"{BOLD}{m.get('id', m['_dir'])}{RESET}  {m['_dir']}  " + (f"{RED}{len(errs)} error(s){RESET}" if errs else f"{GREEN}contract ok{RESET}")
+            + (f", {len(warns)} warning(s)" if warns else ""))
+        for e in errs:
+            say(f"  {RED}error{RESET}    {e}")
+        for w in warns:
+            say(f"  warning  {w}")
+    return ok
 
 
 def seam_values(s: dict) -> list[str]:
@@ -1048,6 +1081,8 @@ Commands:
           The BlazeMeter virtual services of every demo manifest (BZM_WORKSPACE and api-key.json).
           reset: back to the baseline records; only a RUNNING virtual service can be reset.
   demos                                   The demos that the manifests describe.
+  check   [ID|FOLDER ...]                 Check demo manifests against the contract (AGENTS.md, schema/demo.schema.json):
+          errors stop the demo from loading; warnings name the settings that a demo does not use yet.
   help
 
 Global options:
@@ -1095,6 +1130,9 @@ def main(argv: list[str]) -> int:
             cmd_vs(args)
         elif cmd == "run":
             cmd_run_list(args[0]) if len(args) == 1 else cmd_run(args)
+        elif cmd == "check":
+            if not cmd_check(args):
+                return 1
         elif cmd == "demos":
             for m in MANIFESTS:
                 e = m.get("environment")

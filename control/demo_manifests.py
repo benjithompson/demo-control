@@ -7,8 +7,11 @@ manifest, Control makes the generic parts:
 - its environments (the "environment" section: each environment belongs to one demo and runs only its stack),
   with the value of each seam and the health of its API,
 - its virtual services (status, start, stop),
-- the generic actions: env.create, demo.modes, demo.test, demo.reset, demo.run,
+- the generic actions: env.create, env.pack, demo.modes, demo.test, demo.reset, demo.run,
 - the catalog that the page reads to draw the generic panels.
+
+The standard sections (blazemeter, perfecto, apiMonitoring, pipelines) become tests of the demo when it loads
+(bin/demo_contract.py: expand), so every demo has the same settings. AGENTS.md of this repository is the contract.
 
 The parts that are special to a demo stay in the demo folder: control/server.py (a plug-in with the optional
 functions secrets(), state(envs) and action(name, p) for the actions that start with control.prefix) and the page
@@ -22,7 +25,8 @@ import os
 import re
 from pathlib import Path
 
-import vs_gate  # bin/vs_gate.py: the server puts bin on sys.path
+import demo_contract  # bin/demo_contract.py: the server puts bin on sys.path
+import vs_gate
 
 S = None                      # the server module
 MANIFESTS: dict[str, dict] = {}
@@ -59,7 +63,7 @@ def load() -> None:
             print(f"Demo manifest {d}/demo.json: bad or reserved id.")
             continue
         m["_dir"] = d
-        MANIFESTS[m["id"]] = m
+        MANIFESTS[m["id"]] = demo_contract.expand(m)
         srv = (m.get("control") or {}).get("server")
         if srv and (d / srv).is_file():
             spec = importlib.util.spec_from_file_location(f"demo_plugin_{m['id'].replace('-', '_')}", d / srv)
@@ -125,11 +129,6 @@ def secrets_file(m: dict) -> Path:
     return (m["_dir"] / e.get("secretsFile", "secrets.properties")).resolve() if e else S.SECRETS_DIR / "secrets.properties"
 
 
-def top_demo() -> str:
-    """The demo whose plug-in adds keys at the top level of the catalog (catalog_top), or ""."""
-    return next((i for i in MANIFESTS if i in PLUGINS and hasattr(PLUGINS[i], "catalog_top")), "")
-
-
 def env_fields(m: dict, props: dict) -> dict:
     """The extra fields of an environment that the plug-in of its demo adds (hook env_fields)."""
     p = PLUGINS.get(m["id"])
@@ -143,15 +142,16 @@ def parts() -> dict:
     return out
 
 
-def apimon_tests() -> list:
-    return [t for ts in _hook("apimon_tests") for t in ts]
+def apimon_tests() -> list[tuple[str, str, str]]:
+    """(bucket, test id, token file) of every API Monitoring test of every manifest."""
+    return [(b["key"], str(t["id"]), (m.get("apiMonitoring") or {}).get("token", "api-testing-token.txt"))
+            for m in MANIFESTS.values() for b in (m.get("apiMonitoring") or {}).get("buckets", []) for t in b.get("tests", [])]
 
 
-def catalog_top() -> dict:
-    out = {}
-    for d in _hook("catalog_top"):
-        out.update(d)
-    return out
+def apimon_ready(m: dict) -> bool:
+    """Has this machine the key files that the API Monitoring run of demo m needs?"""
+    a = m.get("apiMonitoring") or {}
+    return bool(a) and bool(S.read_text(a.get("trigger", f"{m['id']}-apimon-trigger-url.txt")) and S.read_text(a.get("token", "api-testing-token.txt")))
 
 
 def state_keys() -> set[str]:
@@ -194,7 +194,7 @@ def env_probe(e: dict) -> None:
     if not m:
         return
     d = e["demos"][m["id"]]
-    h = m.get("env", {}).get("health")
+    h = m.get("env", {}).get("health") or (m.get("environment") or {}).get("health")
     if h and e["running"] and e["port"]:
         d["health"] = S.http_code(f"http://127.0.0.1:{e['port']}{h}")
 
@@ -249,15 +249,18 @@ def catalog() -> list[dict]:
         e, env = m.get("env", {}), m.get("environment") or {}
         out.append({
             "id": i, "name": m.get("name", i), "short": m.get("short", m.get("name", i)), "tagline": m.get("tagline", ""),
-            "env": {k: e.get(k) for k in ("services", "health", "apiBase", "about", "links")} | {"seams": e.get("seams", [])},
-            "environment": {"has": bool(env), "defaultName": env.get("defaultName", i), "defaultPort": env.get("defaultPort")} if env else {"has": False},
+            "repo": m.get("repo", ""),
+            "env": {k: e.get(k) for k in ("services", "apiBase", "about", "links")} | {"health": e.get("health") or env.get("health"), "seams": e.get("seams", [])},
+            "environment": {"has": bool(env), "defaultName": env.get("defaultName", i), "defaultPort": env.get("defaultPort"),
+                            "packs": (env.get("packs") or {}).get("templates", [])} if env else {"has": False, "packs": []},
             "virtualServices": [{k: v.get(k) for k in ("key", "name", "id", "node", "group", "for", "contract")} | {"hasUrl": bool(vs_url(v["key"]))}
                                 for v in m.get("virtualServices", [])],
-            "tests": [{k: t.get(k) for k in ("key", "title", "type", "needs", "desc", "params", "button")} | {"vs": vs_gate.static_vs(ms, t)} for t in m.get("tests", [])],
-            "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button")} | {"vs": vs_gate.static_vs(ms, r)} for r in m.get("resets", [])],
+            "tests": [{k: t.get(k) for k in ("key", "title", "type", "needs", "desc", "params", "button", "confirm", "label", "bzmKey", "publicUrl", "std", "workflow")}
+                      | {"vs": vs_gate.static_vs(ms, t), "group": demo_contract.group_of(t)} for t in m.get("tests", [])],
+            "resets": [{k: r.get(k) for k in ("key", "title", "type", "needs", "desc", "confirm", "label", "bzmKey", "params", "button", "publicUrl")} | {"vs": vs_gate.static_vs(ms, r)} for r in m.get("resets", [])],
             "commands": [{k: c.get(k) for k in ("key", "title", "type", "needs", "params")} | {"vs": vs_gate.static_vs(ms, c)} for c in m.get("commands", [])],
-            "dataTitle": m.get("dataTitle"), "accounts": m.get("accounts"), "perfecto": m.get("perfecto"), "blazemeter": _bzm(m),
-            "links": _links(m),
+            "accounts": m.get("accounts"), "perfecto": m.get("perfecto"), "blazemeter": _bzm(m), "apiMonitoring": m.get("apiMonitoring"),
+            "pipelines": m.get("pipelines") or [], "links": _links(m), "urls": demo_contract.links(m),
             "scripts": [f"/demos/{i}/{Path(s).name}" for s in (m.get("control") or {}).get("scripts", [])],
             "plugin": (PLUGINS[i].catalog() if i in PLUGINS and hasattr(PLUGINS[i], "catalog") else {}),
         })
@@ -290,6 +293,16 @@ NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,40}$")
 def action(name: str, p: dict):
     BadRequest = S.BadRequest
     m = MANIFESTS.get(str(p.get("demo", "")))
+    if name == "env.pack":  # bin/env pack <template> --name N: a data pack in an environment of the demo
+        if not m:
+            raise BadRequest("Unknown demo.")
+        n, tpl = S.need_env(p), str(p.get("template", ""))
+        if not demo_on(m, n):
+            raise BadRequest(f"{n} is not an environment of {m['name']}.")
+        if tpl not in ((m.get("environment") or {}).get("packs") or {}).get("templates", []):
+            raise BadRequest("Unknown template.")
+        return S.start_job(name, f"{m['short']} · Data pack {tpl} in {n}", {"demo": m["id"], "type": "pack", "env": n, "template": tpl}, f"pack:{n}",
+                           lambda j: S.run_cmd(j, [S.ENV_CMD, "pack", tpl, "--name", n, "--ttl", "120", "--label", "demo-control"]))
     if name == "env.create":  # bin/env up --demo <id> [--name N]: a new environment of one demo
         if not m or not m.get("environment"):
             raise BadRequest("This demo has no environment section.")
@@ -310,7 +323,7 @@ def action(name: str, p: dict):
                 raise BadRequest(f"{n} is not an environment of {m['name']}.")
             want = p.get("seams") or {}
             argv, words = [S.ENV_CMD, "up", "--name", n], []
-            for s in e.get("seams", []):
+            for s in [x for x in e.get("seams", []) if x.get("opts")]:  # a list seam (no card) keeps its value
                 v = str(want.get(s["key"], ""))
                 if v not in [o["v"] for o in s["opts"]]:
                     raise BadRequest(f"Unknown value for {s['title']}.")
@@ -324,7 +337,7 @@ def action(name: str, p: dict):
             if not t:
                 raise BadRequest("Unknown test or reset.")
             n = None
-            if t.get("needs") == "env" or re.search(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey)\??\}", json.dumps(t)):
+            if t.get("needs") == "env" or re.search(r"\{(gateway|gatewayPort|publicUrl|env|testDataKey)\}", json.dumps(t)):
                 n = S.need_env(p)
             if t.get("needs") == "env" and not demo_on(m, n):
                 raise BadRequest(f"{n} is not an environment of {m['name']}.")
@@ -337,8 +350,12 @@ def action(name: str, p: dict):
                     raise BadRequest(f"Choose a value for {prm['label']}.")
                 params[prm["key"]] = v
             argv = [S.ENV_CMD, "run", m["id"], t["key"], *(["--name", n] if n else []), *[a for k, v in params.items() for a in (f"--{k}", v)]]
+            def shown(prm: dict, v: str) -> str:  # the label of the chosen option
+                o = next((o for o in prm.get("options", []) if isinstance(o, dict) and str(o["value"]) == v), None)
+                return str(o.get("label") or v) if o else v
+            words = [shown(prm, params[prm["key"]]) for prm in t.get("params", []) if prm["key"] in params]
             label = f"{m['short'] if 'short' in m else m['name']} · " + (t.get("label") or t["title"]).replace("{env}", n or "") \
-                + (" · " + ", ".join(params.values()) if params else "") + (f" on {n}" if n and "{env}" not in t["title"] else "")
+                + (" · " + ", ".join(words) if words else "") + (f" on {n}" if n and "{env}" not in t["title"] else "")
             lock = t.get("lock") or f"{m['id']}:{t['key']}:{n or ''}"
             if "{testDataKey}" in json.dumps(t):
                 S.SCRUB.vals = S.secret_values()  # the test data key of this environment is then scrubbed from the log
@@ -355,7 +372,7 @@ def action(name: str, p: dict):
 
 
 def owns(name: str) -> bool:
-    if name.startswith("demo.") or name == "env.create":
+    if name.startswith("demo.") or name in ("env.create", "env.pack"):
         return True
     for m in MANIFESTS.values():
         c = m.get("control") or {}

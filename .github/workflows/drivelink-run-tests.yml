@@ -35,10 +35,6 @@ on:
           - "15970009 · drivelink-api-ci (5 users, 2 min)"
           - "15966561 · drivelink-api-load (5 users, 4 min)"
         default: "15970009 · drivelink-api-ci (5 users, 2 min)"
-      ref:
-        description: Branch or tag of benjithompson/drivelink-demo to test
-        type: string
-        default: main
 
 # All runs use one virtual service and one demo car. Runs wait for each other.
 concurrency:
@@ -48,10 +44,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  DEMO_REPO: benjithompson/drivelink-demo
-  DEMO_REF: ${{ inputs.ref || 'main' }}
-
 jobs:
   api:
     name: API tests · drivelink-proto is up (API Monitoring)
@@ -59,14 +51,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-        with:
-          repository: ${{ env.DEMO_REPO }}
-          ref: ${{ env.DEMO_REF }}
-          path: demo
-      - run: python3 demo/quality-engineering/api-tests/ci/api_monitoring.py
+      - run: python3 ci/apimon_run.py
         env:
           BZM_APITEST_TRIGGER_URL: ${{ secrets.BZM_APITEST_TRIGGER_URL }}
           BZM_APITEST_TOKEN: ${{ secrets.BZM_APITEST_TOKEN }}
+          BZM_APITEST_BUCKET: 1wvb0vzyyuid  # bucket "DriveLink"
 
   perfecto:
     name: Perfecto · Autonomous Testing suite ${{ inputs.suite }}
@@ -97,14 +86,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with:
-          repository: ${{ env.DEMO_REPO }}
-          ref: ${{ env.DEMO_REF }}
-          path: demo
       - name: Run the test
         run: |
           export BLAZEMETER_TEST_ID="${TEST%% *}"
-          python3 demo/quality-engineering/performance/ci/blazemeter_load.py
+          python3 ci/bzm_run.py
         env:
           TEST: ${{ inputs.blazemeter_test }}
           BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}

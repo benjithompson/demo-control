@@ -1,0 +1,41 @@
+# One environment of the __NAME__ demo: the API behind its own gateway.
+# Owner: the __NAME__ demo.
+#
+# Demo Control (bin/env.py of the demo-control repository) runs it from demo.json ("environment"):
+#   bin/env up --name __ID__            # __ID__-api behind the gateway
+#   bin/env up --__ID__-api virtual     # /__ID__/api goes to the virtual service (__ENV___API_VS_URL)
+# ENV_NAME is the Compose project name, so several environments can run side by side.
+# Only the gateway publishes a host port (GATEWAY_PORT). Every service has a health check: bin/env waits for them.
+name: ${ENV_NAME:-__ID__}
+
+services:
+  # The way in: /__ID__/api to __ID__-api, or to the virtual service (__ENV___API_MODE=virtual).
+  gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports: ["${GATEWAY_PORT:-__PORT__}:8000"]
+    environment:
+      API_MODE: ${__ENV___API_MODE:-services}
+      API_VIRTUAL_URL: ${__ENV___API_VIRTUAL_URL:-}
+    volumes:
+      - ./gateway/entrypoint.sh:/gateway/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/gateway/entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      __ID__-api: { condition: service_healthy }
+
+  # The API (services/api/app.py, standard library only). The Dockerfile has the health check.
+  __ID__-api:
+    image: __ID__-api:local
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "8080"
+      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
