@@ -74,7 +74,7 @@
       const good = !E.health || st(e).health === 200;
       return { cls: good ? "ok" : "warn", text: `${shortName} ${good ? "running" : "starting"}`, short: good ? "running" : "starting" };
     }
-    const hint = () => { const e = ctx.env(); return !e ? "" : `The ${M.name} stack runs in ${e.name}, with its own gateway and data stores.`; };
+    const hint = () => { const e = ctx.env(); return !e ? "" : `The ${M.name} stack runs in ${e.name}, on its own gateway.`; };
     const virtualInUse = (e) => (e ? SEAMS.filter((s) => (st(e).seams?.[s.k] || s.default) === "virtual").map((s) => s.title) : null);
 
     /* ---------- the stack panel at the top of the Overview page of the demo ---------- */

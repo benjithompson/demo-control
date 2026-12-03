@@ -70,7 +70,7 @@ folders of `DEMO_DIRS` (the environment variable, else `control.local.properties
 one demo, or a folder of demos. When two folders have the same demo id, the first one wins. This repository holds
 no demo.
 
-[AGENTS.md](AGENTS.md) is the contract and the onboarding steps; [schema/demo.schema.json](schema/demo.schema.json)
+[AGENTS.md](AGENTS.md) is the contract, and the skill [new-demo](.claude/skills/new-demo/SKILL.md) holds the onboarding steps; [schema/demo.schema.json](schema/demo.schema.json)
 describes each field. In short:
 
 ```

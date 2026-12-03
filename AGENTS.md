@@ -49,20 +49,8 @@ and `apimon` are reserved. An empty section is allowed; `bin/env check` warns, a
 
 ## Onboard a new demo
 
-1. Scaffold: `bin/new-demo <id> --name "<Name>" --repo <owner>/<id>-demo --port <port>`. It makes
-   `../<id>-demo` from [templates/demo/](templates/demo/) (a working gateway and API, `bin/env`, `control/`,
-   `AGENTS.md`, `CLAUDE.md`, a README, API tests) and the pipeline `.github/workflows/<id>-tests.yml` here.
-   Done when `bin/env check ../<id>-demo` reports `contract ok`.
-2. Register: add the folder to `DEMO_DIRS` in `control.local.properties` (`:` between folders; edit only that line,
-   the file holds local keys). Done when `bin/env demos` lists the id.
-3. Run: `bin/env up --demo <id>`, then `bin/env run <id> api`. Done when both exit 0.
-4. Build the real demo in its own repository: services, seams, virtual services, accounts, tests, then the standard
-   sections it uses. Re-run `bin/env check` after each change. Done when the check has no error and every warning is
-   a section the demo leaves empty on purpose.
-5. Check the pages: restart `bin/control`, open the demo, visit Overview, Services, Tests and Isolated services.
-   Done when every page renders with no console error and each Run button either runs or names its missing need.
-6. Ship: one pull request in the demo repository, one here (pipeline, docs). Merge this repository first when the
-   demo needs a change of Demo Control. Then run the pipeline once from its Tests page.
+Follow the skill [new-demo](.claude/skills/new-demo/SKILL.md): its steps, its questions for the user and the check
+that ends each step. `bin/new-demo` scaffolds the repository; `bin/env check` checks it.
 
 ## Change Demo Control itself
 

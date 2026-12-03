@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# The demos to check: <owner>/<repository>[:<folder of its demo.json files>], one entry per demo repository.
+# Add a new demo here (skill new-demo).
+env:
+  DEMOS: "benjithompson/drivelink-demo:demos benjithompson/perfectum-demo benjithompson/arcwell-demo"
+
 jobs:
   check:
     name: bin/env check · every demo
@@ -27,19 +32,20 @@ jobs:
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          for r in drivelink-demo perfectum-demo arcwell-demo; do
-            url="https://github.com/benjithompson/$r.git"
+          dirs=""
+          for d in $DEMOS; do
+            full="${d%%:*}"; sub=""; [ "$full" != "$d" ] && sub="/${d#*:}"
+            r="${full#*/}"
+            url="https://github.com/$full.git"
             if git ls-remote --exit-code --heads "$url" "$BRANCH" >/dev/null 2>&1; then ref="$BRANCH"; else ref=main; fi
             echo "$r: $ref"
             git clone --quiet --depth 1 --branch "$ref" "$url" "demos/$r"
+            dirs="$dirs${dirs:+:}$GITHUB_WORKSPACE/demos/$r$sub"
           done
+          echo "DEMO_DIRS=$dirs" >> "$GITHUB_ENV"
       - name: Check every demo
-        env:
-          DEMO_DIRS: ${{ github.workspace }}/demos/perfectum-demo:${{ github.workspace }}/demos/arcwell-demo:${{ github.workspace }}/demos/drivelink-demo/demos
         run: bin/env check
       - name: Make a new demo from the template and check it
-        env:
-          DEMO_DIRS: ${{ github.workspace }}/demos/perfectum-demo:${{ github.workspace }}/demos/arcwell-demo:${{ github.workspace }}/demos/drivelink-demo/demos
         run: |
           bin/new-demo example-demo --name "Example Demo" --repo example/example-demo --port 18900 --dir "$RUNNER_TEMP/example-demo" --no-workflow
           bin/env check "$RUNNER_TEMP/example-demo"
