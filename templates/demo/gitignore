@@ -1,0 +1,8 @@
+# Local state and keys: never commit them
+.state/
+secrets.properties
+.env
+# Python
+__pycache__/
+.pytest_cache/
+*.pyc

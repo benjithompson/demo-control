@@ -35,7 +35,7 @@
     $, $$, esc, sleep, store, current: () => demo, state: () => ST, vsInfo: () => VS, fullEnvs: () => fullEnvs(), part: (p) => part(p),
     isNoGw: () => isNoGw(), NOGW: "iso-no-gateway", lastFull: () => lastFull, word: { ok: "running", warn: "starting", err: "unhealthy", off: "stopped" },
     selectEnv: (n) => selectEnv(n), tickInfo: (t, ms) => tickInfo(t, ms), appsIn: (e) => appsIn(e), fact: (a, b, c) => fact(a, b, c), envStatus: () => envStatus(),
-    vsRunning: () => vsRunning(), routeTo: (h) => { location.hash = h; }, reportsAt: () => reportsAt, act: (...a) => act(...a), toast: (x) => toast(x), env: () => env(), envName: () => envName,
+    vsRunning: (id) => vsRunning(id), routeTo: (h) => { location.hash = h; }, reportsAt: () => reportsAt, act: (...a) => act(...a), toast: (x) => toast(x), env: () => env(), envName: () => envName,
     cs: (e, s) => cs(e, s), tools: () => ST?.tools || {}, cat: () => CAT, runningJob: (f) => runningJob(f), jobs: () => ST?.jobs || [],
     openJob: (id) => openJob(id), dur: (j) => dur(j), ago: (x) => ago(x), info: (t) => tickInfo(t, 60000),
     switches: (cfg) => makeSwitches(cfg), vs: (k) => vsOf(k), vsState: (k) => vsState(k), vsAge: () => (VS.at ? Math.round(Date.now() / 1000 - VS.at) : null), vsError: () => VS.error,
@@ -102,8 +102,8 @@
   /** The pages of the last versions (one level, for the selected demo): their links open the demo page that holds them now. */
   const MOVED = { stack: "overview", app: "overview", routing: "services", "virtual-services": "services", tests: "tests", parts: "parts" };
   const isAdmin = () => document.body.dataset.area === "admin";
-  /** Only the demo that owns the parts that start alone (hook partEnvPage) has the page Isolated services. */
-  const hasParts = () => !Object.keys(PLUG).length || plug() === partOwner();
+  /** Every demo has the page Isolated services (the same pages for every demo); it says so when the demo has none. */
+  const hasParts = () => true;
   /** A demo has the page Apps when its plug-in adds panels after its stack panel (Perfectum: the Demo Apps on this Mac). */
   let hasApps = false;
   const sectionOn = (s) => SECTIONS.includes(s) && (s !== "parts" || hasParts()) && (s !== "apps" || hasApps || builtFor !== demo + ":" + envName);
@@ -266,24 +266,24 @@
   document.addEventListener("click", (ev) => { if (!ev.target.closest(".menu")) closeMenu(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#menu-pop").hidden) { closeMenu(); $("#menu-btn").focus(); } });
 
-  /* ---------- the links of a demo: its BlazeMeter project, its Autonomous Testing app, its reports ----------
-     From its manifest (blazemeter.project, perfecto.autonomous, links), and for the demo whose plug-in adds keys at the
-     top of the catalog (CAT.topDemo: links, reportLinks, apimon) those links too. */
+  /* ---------- the links of a demo: its repository, its pipelines, its BlazeMeter project, its Perfecto app ----------
+     All from its manifest (repo, pipelines, blazemeter, perfecto, apiMonitoring, links), the same for every demo.
+     The server makes the addresses of the standard sections (urls). */
   const RES_GROUPS = ["BlazeMeter", "Perfecto", "Code and pipelines", "More"];
   function resources(m) {
     if (!m || !CAT) return [];
-    const L = CAT.links || {}, R = CAT.reportLinks || {}, out = [], top = m.id === CAT.topDemo;
+    const U = m.urls || {}, out = [];
     const add = (group, label, url, sub = "") => { if (url && /^https?:\/\//.test(url) && !out.some((x) => x.url === url)) out.push({ group: RES_GROUPS.includes(group) ? group : "More", label, url, sub }); };
     for (const l of m.links || []) add(l.group, l.label, l.url, l.desc);
-    add("BlazeMeter", "BlazeMeter project", m.blazemeter?.project || (top ? L.blazemeter : ""), "Performance tests, reports and Test Data");
-    if (top) for (const b of CAT.apimon || []) add("BlazeMeter", `API Monitoring: ${b.name}`, b.url, b.checks);
-    const pat = m.perfecto?.autonomous || (top ? L.autonomous || R.autonomous : "");
-    add("Perfecto", /\/application\/\d+/.test(pat || "") ? "Autonomous Testing app" : "Autonomous Testing", pat, (m.perfecto?.suites || []).map((s) => s.name).join(", ") || "AI test scenarios and suites");
-    if (m.perfecto || top) {
-      add("Perfecto", "Smart Reporting", R.perfectoReporting, "The reports of the Perfecto runs");
-      add("Perfecto", "Perfecto", L.perfecto, "Real devices and browsers");
+    add("BlazeMeter", "BlazeMeter project", m.blazemeter?.project, "Performance tests, reports and Test Data");
+    for (const b of m.apiMonitoring?.buckets || []) add("BlazeMeter", `API Monitoring: ${b.name}`, (U.apimon || []).find((x) => x.key === b.key)?.url, b.checks);
+    if (U.perfecto) {
+      add("Perfecto", "Autonomous Testing app", U.perfecto.autonomous, (m.perfecto?.suites || []).map((s) => s.name).join(", ") || "AI test scenarios and suites");
+      add("Perfecto", "Smart Reporting", U.perfecto.reporting, "The reports of the Perfecto runs");
+      add("Perfecto", "Perfecto", U.perfecto.portal, "Real devices and browsers");
     }
-    if (top) add("Code and pipelines", "GitHub Actions", L.github, "The workflows of the demo");
+    add("Code and pipelines", "GitHub repository", U.repo, m.repo);
+    for (const p of m.pipelines || []) add("Code and pipelines", `Pipeline: ${p.title}`, U.pipelines?.[p.key], p.workflow);
     return out.sort((a, b) => RES_GROUPS.indexOf(a.group) - RES_GROUPS.indexOf(b.group));
   }
   const RES_TONE = { BlazeMeter: "bzm", Perfecto: "perf" };
@@ -376,7 +376,8 @@
   const word = { ok: "running", warn: "starting", err: "unhealthy", off: "stopped" };
   const vsOf = (key) => VS.data?.[key]?.status || (VS.at ? "UNKNOWN" : "…");
   const vsState = (k) => { const s = vsOf(k); return s === "RUNNING" ? "sv" : s === "…" || s === "UNKNOWN" ? "idle" : "off"; };
-  const vsRunning = () => (CAT?.virtualServices || []).filter((v) => VS.data?.[v.key]?.status === "RUNNING").length;
+  /** The running virtual services of one demo (default: the selected demo). */
+  const vsRunning = (id = demo) => ((CAT?.manifests || []).find((m) => m.id === id)?.virtualServices || []).filter((v) => VS.data?.[v.key]?.status === "RUNNING").length;
   /** The gate of "env run" on the page (bin/vs_gate.py): the virtual services that a command relies on must be RUNNING.
    * t: a test, reset or command of the catalog (t.vs); params: the values chosen; envVs: the virtual services that the
    * seams of its demo use in the environment (for "needs": "env"). Returns the reason, or "" (also while the status
@@ -527,7 +528,7 @@
         $(".tagc", lab).hidden = !cur && !pick;
         const vl = $(".vsline", lab); if (!vl) continue;
         const keys = vl.dataset.vs.split(","), stopped = keys.filter((k) => vsOf(k) !== "RUNNING");
-        const starting = runningJob((j) => j.kind?.type === "vs" && keys.some((k) => (CAT?.virtualServices || []).concat(...(CAT?.manifests || []).map((m) => m.virtualServices || [])).find((v) => v.key === k)?.node === j.kind?.node));
+        const starting = runningJob((j) => j.kind?.type === "vs" && keys.some((k) => [].concat(...(CAT?.manifests || []).map((m) => m.virtualServices || [])).find((v) => v.key === k)?.node === j.kind?.node));
         const h = !VS.at ? "Reading the status from BlazeMeter…"
           : starting ? "Starting in BlazeMeter…"
           : !stopped.length ? (keys.length === 1 ? "Running in BlazeMeter" : `All ${keys.length} running in BlazeMeter`)

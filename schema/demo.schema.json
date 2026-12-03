@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/benjithompson/demo-control/schema/demo.schema.json",
+  "title": "demo.json: the manifest of one demo in Demo Control",
+  "description": "The contract of a demo. AGENTS.md of demo-control explains each section. bin/env check validates a manifest against this schema, then checks that its files exist and its references resolve.",
+  "type": "object",
+  "required": ["id", "name", "short", "tagline", "repo", "environment", "env", "accounts", "control"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "$comment": {"type": "string"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$", "description": "Unique over all demos. Also the default of $DEMO in bin/env of the demo."},
+    "name": {"type": "string", "minLength": 1},
+    "short": {"type": "string", "minLength": 1, "description": "The name in tight places: job labels, chips."},
+    "tagline": {"type": "string", "minLength": 1},
+    "order": {"type": "integer", "description": "The place of the demo in the lists (low first)."},
+    "home": {"type": "string", "description": "The folder of the repository root, relative to demo.json, when demo.json is not at the root."},
+    "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "The GitHub repository of the demo: OWNER/NAME."},
+    "environment": {"$ref": "#/$defs/environment"},
+    "env": {"$ref": "#/$defs/env"},
+    "accounts": {
+      "type": "object", "required": ["rows"], "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string"}, "note": {"type": "string"},
+        "rows": {"type": "array", "minItems": 1, "items": {"type": "array", "minItems": 2, "items": {"type": "string"}}}
+      }
+    },
+    "virtualServices": {"type": "array", "items": {"$ref": "#/$defs/virtualService"}},
+    "tests": {"type": "array", "items": {"$ref": "#/$defs/command"}},
+    "resets": {"type": "array", "items": {"$ref": "#/$defs/command"}},
+    "commands": {"type": "array", "items": {"$ref": "#/$defs/command"}},
+    "blazemeter": {
+      "type": "object", "required": ["project", "tests"], "additionalProperties": false,
+      "properties": {
+        "project": {"type": "integer", "description": "The BlazeMeter project of the demo."},
+        "tests": {"type": "array", "items": {
+          "type": "object", "required": ["id", "name"], "additionalProperties": false,
+          "properties": {
+            "id": {"type": "integer"}, "name": {"type": "string"}, "title": {"type": "string"}, "desc": {"type": "string"},
+            "note": {"type": "string", "description": "Added to the confirmation before the run."},
+            "entry": {"type": "string", "description": "Where the load enters, for the animations of the diagram."},
+            "vs": {"type": "array", "items": {"type": "string"}}
+          }
+        }}
+      }
+    },
+    "perfecto": {
+      "type": "object", "required": ["application", "environments", "suites"], "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string"}, "desc": {"type": "string"},
+        "cloud": {"type": "string", "description": "The Perfecto cloud, default \"demo\"."},
+        "application": {"type": "integer", "description": "The Autonomous Testing application of the demo."},
+        "environments": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/idName"}},
+        "suites": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/idName"}},
+        "publicUrl": {"type": "boolean", "description": "The scenarios open the public URL of an environment."},
+        "workflow": {
+          "type": "object", "required": ["file"], "additionalProperties": false,
+          "description": "The workflow that runs a suite in GitHub Actions when this machine has no PAT token.",
+          "properties": {
+            "file": {"type": "string"}, "repo": {"enum": ["control", "demo"]},
+            "fields": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "apiMonitoring": {
+      "type": "object", "required": ["buckets"], "additionalProperties": false,
+      "properties": {
+        "trigger": {"type": "string", "description": "The key file in SECRETS_DIR with the trigger URL of the bucket that Run starts."},
+        "token": {"type": "string", "description": "The key file in SECRETS_DIR with the API Monitoring token. Default api-testing-token.txt."},
+        "buckets": {"type": "array", "minItems": 1, "items": {
+          "type": "object", "required": ["key", "name", "tests"], "additionalProperties": false,
+          "properties": {
+            "key": {"type": "string"}, "name": {"type": "string"}, "checks": {"type": "string"},
+            "run": {"type": "boolean", "description": "Run starts this bucket (its trigger URL is the trigger file)."},
+            "tests": {"type": "array", "items": {"$ref": "#/$defs/idName"}}
+          }
+        }}
+      }
+    },
+    "pipelines": {"type": "array", "items": {
+      "type": "object", "required": ["key", "workflow", "title"], "additionalProperties": false,
+      "properties": {
+        "key": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "workflow": {"type": "string", "pattern": "\\.ya?ml$"},
+        "title": {"type": "string"}, "desc": {"type": "string"}, "confirm": {"type": "string"},
+        "repo": {"enum": ["control", "demo"], "description": "control (default): .github/workflows of demo-control. demo: the repository of the demo."},
+        "fields": {"type": "object", "additionalProperties": {"type": "string"}},
+        "timeout": {"type": "integer"}
+      }
+    }},
+    "links": {"type": "array", "items": {
+      "type": "object", "required": ["label", "url"], "additionalProperties": false,
+      "properties": {
+        "label": {"type": "string"}, "url": {"type": "string", "pattern": "^https?://"}, "desc": {"type": "string"},
+        "group": {"enum": ["BlazeMeter", "Perfecto", "Code and pipelines", "More"]}
+      }
+    }},
+    "control": {
+      "type": "object", "required": ["scripts"], "additionalProperties": false,
+      "properties": {
+        "scripts": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "The page scripts: control/map.js, then control/module.js."},
+        "server": {"type": "string", "description": "The optional server plug-in (control/server.py)."},
+        "actions": {"type": "array", "items": {"type": "string"}, "description": "The actions of the server plug-in."},
+        "prefix": {"type": "string"}
+      }
+    }
+  },
+  "$defs": {
+    "idName": {
+      "type": "object", "required": ["id", "name"], "additionalProperties": false,
+      "properties": {"id": {"type": ["integer", "string"]}, "name": {"type": "string"}}
+    },
+    "environment": {
+      "type": "object", "required": ["compose", "defaultName", "defaultPort", "health"],
+      "properties": {
+        "$comment": {"type": "string"},
+        "compose": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "debugCompose": {"type": "string"},
+        "envFiles": {"type": "array", "items": {"type": "string"}},
+        "stateDir": {"type": "string"}, "secretsFile": {"type": "string"},
+        "defaultName": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,40}$"},
+        "defaultPort": {"type": "integer"},
+        "health": {"type": "string", "pattern": "^/"},
+        "secrets": {"type": "array", "items": {"type": "object", "required": ["key"], "properties": {"key": {"type": "string"}, "dev": {"type": "string"}}}},
+        "testDataKey": {"type": "string"},
+        "ready": {"type": "object"},
+        "packs": {
+          "type": "object", "required": ["path", "keyHeader"],
+          "properties": {
+            "path": {"type": "string"}, "keyHeader": {"type": "string"},
+            "templates": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9-]+$"}, "description": "The templates that the page offers for Make a data pack."}
+          }
+        },
+        "publicUrlServices": {"type": "array", "items": {"type": "string"}},
+        "publicLinks": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "summary": {"type": "array", "items": {"type": "string"}},
+        "parts": {"type": "object", "additionalProperties": {
+          "type": "object", "required": ["services", "port", "compose"],
+          "properties": {"title": {"type": "string"}, "calls": {"type": "string"}, "port": {"type": "integer"}, "open": {"type": "string"}}
+        }},
+        "partData": {}, "partRename": {}
+      }
+    },
+    "env": {
+      "type": "object", "required": ["services", "about", "seams"], "additionalProperties": false,
+      "properties": {
+        "services": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "health": {"type": "string", "pattern": "^/", "description": "Default: environment.health."},
+        "apiBase": {"type": "string"},
+        "about": {"type": "string", "minLength": 1},
+        "links": {"type": "array", "items": {"type": "object", "required": ["label", "path"], "additionalProperties": false,
+          "properties": {"label": {"type": "string"}, "path": {"type": "string", "pattern": "^/"}}}},
+        "stateKeys": {"type": "array", "items": {"type": "string"}},
+        "seams": {"type": "array", "items": {"$ref": "#/$defs/seam"}},
+        "vars": {"type": "array", "items": {"type": "object", "required": ["key"]}}
+      }
+    },
+    "seam": {
+      "type": "object", "required": ["key", "flag", "stateKey", "default"],
+      "properties": {
+        "key": {"type": "string"}, "flag": {"type": "string", "pattern": "^--[a-z][a-z0-9-]*$"}, "stateKey": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
+        "default": {"type": "string"}, "defaultFrom": {"type": "string"},
+        "title": {"type": "string"}, "what": {"type": "string"}, "why": {"type": "string"},
+        "opts": {"type": "array", "minItems": 2, "items": {"type": "object", "required": ["v", "name"], "additionalProperties": false,
+          "properties": {"v": {"type": "string"}, "name": {"type": "string"}, "desc": {"type": "string"}, "vs": {"type": "array", "items": {"type": "string"}}}}},
+        "list": {"type": "array", "items": {"type": "string"}, "description": "A seam whose value is a comma list (no card on the page)."},
+        "implies": {"type": "object"}, "noEffectUnless": {"type": "object"}
+      }
+    },
+    "virtualService": {
+      "type": "object", "required": ["key", "name", "id", "group", "for"], "additionalProperties": false,
+      "properties": {
+        "key": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "name": {"type": "string"}, "id": {"type": "integer"},
+        "node": {"type": "string"}, "group": {"type": "string"}, "for": {"type": "string"}, "contract": {"type": "string"},
+        "urlSecret": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"}
+      }
+    },
+    "command": {
+      "type": "object", "required": ["key", "title", "type", "run"], "additionalProperties": false,
+      "properties": {
+        "key": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"}, "title": {"type": "string"}, "label": {"type": "string"},
+        "type": {"type": "string"}, "desc": {"type": "string"}, "button": {"type": "string"}, "confirm": {"type": "string"},
+        "group": {"enum": ["machine", "data", "blazemeter", "perfecto", "apimon", "pipelines"], "description": "The section of the Tests page. Default: from the type."},
+        "needs": {"enum": ["env"]}, "publicUrl": {"type": "boolean"},
+        "run": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "cwd": {"type": "string"}, "envVars": {"type": "object", "additionalProperties": {"type": "string"}},
+        "timeout": {"type": "integer"}, "lock": {"type": "string"}, "bzmKey": {"type": "boolean"},
+        "vs": {"type": "array", "items": {"type": "string"}},
+        "params": {"type": "array", "items": {
+          "type": "object", "required": ["key", "label"],
+          "properties": {
+            "key": {"type": "string"}, "label": {"type": "string"}, "default": {"type": "string"},
+            "options": {"type": "array", "items": {"type": ["string", "object"]}}
+          }
+        }}
+      }
+    }
+  }
+}

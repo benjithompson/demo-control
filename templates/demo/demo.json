@@ -1,0 +1,133 @@
+{
+  "$comment": "The manifest of the __NAME__ demo. Demo Control reads it (demo-control: AGENTS.md is the contract, schema/demo.schema.json the schema, bin/env check the check). control/ holds the diagram and the page module. Paths are relative to this folder. No URL, key or token goes in this file: the repository is public.",
+  "id": "__ID__",
+  "name": "__NAME__",
+  "short": "__SHORT__",
+  "tagline": "__TAGLINE__",
+  "repo": "__REPO__",
+  "environment": {
+    "$comment": "One environment of __NAME__: compose.yml (the gateway and __ID__-api). bin/env of Demo Control runs it.",
+    "compose": [
+      "compose.yml"
+    ],
+    "stateDir": ".state",
+    "secretsFile": "secrets.properties",
+    "defaultName": "__ID__",
+    "defaultPort": __PORT__,
+    "secrets": [
+      {
+        "key": "JWT_SECRET",
+        "dev": "dev-only-change-me"
+      }
+    ],
+    "health": "/__ID__/api/v1/health",
+    "publicUrlServices": [],
+    "publicLinks": [
+      [
+        "API",
+        "/__ID__/api/v1/health"
+      ]
+    ],
+    "summary": [
+      "  API            {gw}/__ID__/api/v1  (api {seam:api})",
+      "  Health         {gw}/__ID__/api/v1/health",
+      "  Demo user      demo@__ID__.test / demo-password"
+    ]
+  },
+  "env": {
+    "services": [
+      "__ID__-api"
+    ],
+    "apiBase": "/__ID__/api/v1",
+    "about": "The __NAME__ API behind its own gateway. Start the environment to test __NAME__.",
+    "links": [
+      {
+        "label": "Items",
+        "path": "/__ID__/api/v1/items"
+      }
+    ],
+    "seams": [
+      {
+        "key": "api",
+        "flag": "--__ID__-api",
+        "stateKey": "__ENV___API_MODE",
+        "default": "services",
+        "title": "API",
+        "what": "What the clients of __NAME__ reach through the gateway.",
+        "why": "Switch it to virtual to test the clients without the back end. Add the virtual service to virtualServices and its key to the option \"virtual\" first.",
+        "opts": [
+          {
+            "v": "services",
+            "name": "Real",
+            "desc": "__ID__-api answers."
+          },
+          {
+            "v": "virtual",
+            "name": "Virtual",
+            "desc": "A BlazeMeter virtual service answers."
+          }
+        ]
+      }
+    ],
+    "vars": [
+      {
+        "key": "__ENV___API_VIRTUAL_URL",
+        "when": {
+          "api": "virtual"
+        },
+        "secret": "__ENV___API_VS_URL",
+        "else": ""
+      }
+    ]
+  },
+  "accounts": {
+    "title": "Demo accounts",
+    "note": "Synthetic data. Replace these rows with the accounts of the demo.",
+    "rows": [
+      [
+        "Demo user",
+        "demo@__ID__.test / demo-password"
+      ]
+    ]
+  },
+  "tests": [
+    {
+      "key": "api",
+      "title": "API tests",
+      "type": "api",
+      "needs": "env",
+      "desc": "pytest checks through the gateway of the environment.",
+      "run": [
+        "uv",
+        "run",
+        "--quiet",
+        "--with",
+        "pytest",
+        "pytest",
+        "tests/api",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "envVars": {
+        "GATEWAY_URL": "{gateway}"
+      },
+      "timeout": 300
+    }
+  ],
+  "pipelines": [
+    {
+      "key": "pipeline",
+      "workflow": "__ID__-tests.yml",
+      "title": "__NAME__ · Tests",
+      "desc": "Builds the __NAME__ stack in a GitHub runner with bin/env and runs the API tests against it.",
+      "confirm": "GitHub Actions builds the __NAME__ stack in a runner and runs the API tests. It uses no devices and no engines."
+    }
+  ],
+  "control": {
+    "scripts": [
+      "control/map.js",
+      "control/module.js"
+    ]
+  }
+}

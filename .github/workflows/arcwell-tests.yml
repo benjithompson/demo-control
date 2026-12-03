@@ -1,0 +1,91 @@
+name: Arcwell Health · Tests
+
+# The Arcwell Health demo (repository benjithompson/arcwell-demo) in a GitHub runner. Demo Control holds the pipelines
+# of every demo; this one checks out the Arcwell repository into demo/ and uses the engine of this repository.
+#   1. API tests: bin/env builds the whole Arcwell stack in the runner (an environment named "ci", random secrets),
+#      then runs the test "api" of its demo.json: 13 pytest checks through the gateway.
+#   2. Perfecto AI tests (input perfecto): an Autonomous Testing suite of application 466 in Chrome on Windows 11.
+#      Step 1 of each scenario opens the public URL of an Arcwell environment on the Mac that runs the demo
+#      (Demo Control → Environments → Open the public URL). Open it before the run.
+#
+# Secrets: PAT_AUTHORIZATION (only for the Perfecto job). Variable: PAT_CLOUD.
+
+on:
+  workflow_dispatch:
+    inputs:
+      perfecto:
+        description: Then run a Perfecto AI suite (the public URL of an Arcwell environment must be open)
+        type: boolean
+        default: false
+      suite:
+        description: Autonomous Testing suite (application 466, Arcwell Health)
+        type: choice
+        options:
+          - "781 · Arcwell Health – Core"
+          - "782 · Arcwell Health – Smoke"
+        default: "781 · Arcwell Health – Core"
+      ref:
+        description: Branch or tag of benjithompson/arcwell-demo to test
+        type: string
+        default: main
+
+# One set of demo accounts in the Perfecto runs: runs wait for each other.
+concurrency:
+  group: arcwell-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEMO_REPO: benjithompson/arcwell-demo
+  DEMO_REF: ${{ inputs.ref || 'main' }}
+
+jobs:
+  api:
+    name: API tests · the Arcwell stack in this runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEMO_DIRS: ${{ github.workspace }}/demo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - name: Install uv (the API tests run with uv)
+        run: python3 -m pip install --quiet uv
+      - name: Check the manifest against the contract
+        run: bin/env check arcwell
+      - name: Start the stack (environment "ci")
+        run: bin/env up --demo arcwell --name ci --random-secrets
+      - name: Run the API tests
+        run: bin/env run arcwell api --name ci
+      - name: Show the state and the logs
+        if: failure()
+        run: |
+          bin/env status --name ci || true
+          docker compose -p ci logs --tail 80 || true
+
+  perfecto:
+    name: Perfecto · Autonomous Testing suite ${{ inputs.suite }}
+    needs: api
+    if: inputs.perfecto
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run the suite
+        run: |
+          export PAT_SUITE_ID="${SUITE%% *}"
+          python3 ci/pat_suite.py
+        env:
+          SUITE: ${{ inputs.suite }}
+          PAT_AUTHORIZATION: ${{ secrets.PAT_AUTHORIZATION }}
+          PAT_CLOUD: ${{ vars.PAT_CLOUD }}
+          PAT_APPLICATION_ID: "466"
+          PAT_ENVIRONMENT_ID: "639"
+          SUMMARY_TITLE: Perfecto AI tests (Perforce Autonomous Testing, Arcwell Health)
+          TIMEOUT_S: "1500"

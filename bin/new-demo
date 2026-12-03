@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""new-demo: make the repository of a new demo from templates/demo, and its pipeline in Demo Control.
+
+Owner: Platform Engineering. Standard library only. AGENTS.md ("Onboard a new demo") lists the steps after this one.
+
+    bin/new-demo <id> --name "Example Demo" --repo owner/example-demo --port 18300 [--short NAME] [--tagline TEXT]
+                      [--dir PATH] [--no-workflow]
+
+<id>: lower-case letters, digits and "-". --dir: default ../<id>-demo next to Demo Control. The folder must not
+exist. --no-workflow: no .github/workflows/<id>-tests.yml here (the manifest then has no pipeline).
+The new folder is a git repository with every file staged and no commit.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TEMPLATE = ROOT / "templates" / "demo"
+DOTFILES = {"gitignore": ".gitignore", "dockerignore": ".dockerignore"}
+
+
+def fail(t: str) -> None:
+    print(f"error: {t}", file=sys.stderr)
+    sys.exit(1)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("id")
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--repo", required=True, help="OWNER/NAME on GitHub")
+    ap.add_argument("--port", required=True, type=int, help="the default gateway port: a free block of 100, e.g. 18300")
+    ap.add_argument("--short", default="")
+    ap.add_argument("--tagline", default="")
+    ap.add_argument("--dir", default="")
+    ap.add_argument("--no-workflow", action="store_true")
+    a = ap.parse_args()
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", a.id):
+        fail("The id is lower-case letters, digits and '-', 2 to 31 characters, and starts with a letter.")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", a.repo):
+        fail("--repo is OWNER/NAME.")
+    dest = Path(a.dir).expanduser().resolve() if a.dir else (ROOT.parent / f"{a.id}-demo")
+    if dest.exists():
+        fail(f"{dest} exists already.")
+    wf = ROOT / ".github" / "workflows" / f"{a.id}-tests.yml"
+    if not a.no_workflow and wf.exists():
+        fail(f"{wf.relative_to(ROOT)} exists already.")
+    values = {
+        "__ID__": a.id, "__NAME__": a.name, "__SHORT__": a.short or a.name, "__REPO__": a.repo, "__PORT__": str(a.port),
+        "__TAGLINE__": a.tagline or f"{a.name}: the demo story in one line", "__ENV__": re.sub(r"[^A-Z0-9]", "_", a.id.upper()),
+    }
+
+    def fill(text: str) -> str:
+        for k, v in values.items():
+            text = text.replace(k, v)
+        return text
+
+    for src in sorted(TEMPLATE.rglob("*")):
+        if src.is_dir() or "__pycache__" in src.parts:
+            continue
+        rel = src.relative_to(TEMPLATE)
+        out = dest / Path(*[DOTFILES.get(p, p) for p in rel.parts])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(fill(src.read_text()))
+        shutil.copymode(src, out)
+    (dest / "CLAUDE.md").write_text("@AGENTS.md\n")
+    if a.no_workflow:
+        m = json.loads((dest / "demo.json").read_text())
+        m.pop("pipelines", None)
+        (dest / "demo.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
+    else:
+        wf.write_text(fill((ROOT / "templates" / "workflow.yml").read_text()))
+    json.loads((dest / "demo.json").read_text())  # the filled template is valid JSON
+    subprocess.run(["git", "init", "-q", "-b", "main", str(dest)], check=True)
+    subprocess.run(["git", "-C", str(dest), "add", "-A"], check=True)
+    print(f"Made {dest}" + ("" if a.no_workflow else f" and {wf.relative_to(ROOT)}") + ".")
+    print("Next (AGENTS.md, Onboard a new demo):")
+    print(f"  bin/env check {dest}")
+    print(f"  add {dest} to DEMO_DIRS in control.local.properties, then: bin/env up --demo {a.id} && bin/env run {a.id} api")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

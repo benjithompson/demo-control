@@ -112,7 +112,11 @@ def secret_values() -> list[str]:
     k = bzm_key()
     if k:
         vals.update(k)
-    for name in ("api-testing-token.txt", "api-testing-trigger-url.txt", "pat-authorization.txt", "pat-api-token.txt", "gitlab-token.txt"):
+    files = {"api-testing-token.txt", "api-testing-trigger-url.txt", "pat-authorization.txt", "pat-api-token.txt", "gitlab-token.txt"}
+    for m in MF.MANIFESTS.values():  # the API Monitoring key files that a manifest names
+        a = m.get("apiMonitoring") or {}
+        files |= {a.get("trigger", f"{m['id']}-apimon-trigger-url.txt"), a.get("token", "api-testing-token.txt")} if a else set()
+    for name in files:
         vals.add(read_text(name))
     try:
         vals.update(str(v) for v in json.loads((SECRETS_DIR / "perfecto-api-key.json").read_text()).values())
@@ -400,7 +404,8 @@ def state() -> dict:
         "privateLocation": {"running": any(r["name"].startswith("bzm-crane") and r["state"] == "running" for r in rows)},
         "tools": {
             "blazemeter": bool(bzm_key()),
-            "apiMonitoring": bool(read_text("api-testing-trigger-url.txt") and read_text("api-testing-token.txt")),
+            "apiMonitoring": any(MF.apimon_ready(m) for m in MF.MANIFESTS.values()),
+            "apimonBy": {i: MF.apimon_ready(m) for i, m in MF.MANIFESTS.items()},
             "patLocal": bool(pat_authorization()),
             "github": gh_ready(),
             "docker": bool(rows) or subprocess.run(["docker", "info"], capture_output=True).returncode == 0,
@@ -433,8 +438,8 @@ def _bzm_latest(tid: int) -> dict | None:
             "result": m.get("reportStatus") or ("running" if not m.get("ended") else "unknown")}
 
 
-def _apimon_latest(bucket: str, test: str) -> dict | None:
-    tok = read_text("api-testing-token.txt")
+def _apimon_latest(bucket: str, test: str, token_file: str) -> dict | None:
+    tok = read_text(token_file)
     if not tok:
         return None
     req = urllib.request.Request(f"{APIMON_API}/buckets/{bucket}/tests/{test}/results?count=1",
@@ -459,19 +464,16 @@ def reports(force: bool = False) -> dict:
                 return None
         with ThreadPoolExecutor(max_workers=8) as ex:
             bzm = {i: ex.submit(safe, _bzm_latest, i) for i in MF.bzm_test_ids()}
-            api = {t: ex.submit(safe, _apimon_latest, b, t) for b, t in MF.apimon_tests()}
+            api = {t: ex.submit(safe, _apimon_latest, b, t, f) for b, t, f in MF.apimon_tests()}
             data = {"bzm": {str(k): f.result() for k, f in bzm.items()}, "apimon": {k: f.result() for k, f in api.items()}}
         _REPORTS.update(at=time.time(), data=data)
         return _REPORTS
 
 
 def catalog() -> dict:
-    """The demos (in the order of their manifests) and their catalogs. The plug-in of one demo can add keys at the top
-    level (catalog_top); topDemo names that demo."""
+    """The demos (in the order of their manifests) and their catalogs. Each demo has the same keys (the contract)."""
     manifests = MF.catalog()
     return {
-        **MF.catalog_top(),
-        "topDemo": MF.top_demo(),
         "services": SERVICES,
         "demos": [{"id": m["id"], "name": m["name"], "tagline": m["tagline"]} for m in manifests],
         "manifests": manifests,
