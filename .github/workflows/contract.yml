@@ -19,7 +19,7 @@ permissions:
 # The demos to check: <owner>/<repository>[:<folder of its demo.json files>], one entry per demo repository.
 # Add a new demo here (skill new-demo).
 env:
-  DEMOS: "benjithompson/drivelink-demo:demos benjithompson/perfectum-demo benjithompson/arcwell-demo"
+  DEMOS: "benjithompson/drivelink-demo:demos benjithompson/perfectum-demo benjithompson/arcwell-demo benjithompson/utility-app-demo"
 
 jobs:
   check:

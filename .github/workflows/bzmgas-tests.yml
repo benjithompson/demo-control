@@ -1,0 +1,56 @@
+name: BlazeMeter Gas · Tests
+
+# The BlazeMeter Gas demo (repository benjithompson/utility-app-demo) in a GitHub runner. Demo Control holds the pipelines of every demo; this
+# one checks out the demo into demo/ and uses the engine of this repository.
+#   1. bin/env check: the manifest of the demo follows the contract (AGENTS.md).
+#   2. bin/env builds the whole stack in the runner (an environment named "ci", random secrets).
+#   3. bin/env runs the test "api" of its demo.json through the gateway.
+# Add jobs for the other tests of the demo (Perfecto: ci/pat_suite.py, BlazeMeter: ci/bzm_run.py,
+# API Monitoring: ci/apimon_run.py) when the demo has them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or tag of benjithompson/utility-app-demo to test
+        type: string
+        default: main
+
+concurrency:
+  group: bzmgas-tests
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEMO_REPO: benjithompson/utility-app-demo
+  DEMO_REF: ${{ inputs.ref || 'main' }}
+
+jobs:
+  api:
+    name: API tests · the BlazeMeter Gas stack in this runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEMO_DIRS: ${{ github.workspace }}/demo
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DEMO_REPO }}
+          ref: ${{ env.DEMO_REF }}
+          path: demo
+      - name: Install uv (the API tests run with uv)
+        run: python3 -m pip install --quiet uv
+      - name: Check the manifest against the contract
+        run: bin/env check bzmgas
+      - name: Start the stack (environment "ci")
+        run: bin/env up --demo bzmgas --name ci --random-secrets
+      - name: Run the API tests
+        run: bin/env run bzmgas api --name ci
+      - name: Show the state and the logs
+        if: failure()
+        run: |
+          bin/env status --name ci || true
+          docker compose -p ci logs --tail 80 || true
